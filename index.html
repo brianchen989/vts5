@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8fc">
+  <title>VocaTale｜托福單字故事學習</title>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <section id="auth-screen" class="auth-screen" aria-labelledby="auth-title" hidden>
+    <div class="auth-card">
+      <a class="brand auth-brand" href="#"><span class="brand-mark">V</span><span>VocaTale<small>WORDS IN CONTEXT</small></span></a>
+      <p class="section-kicker">FRONTEND PREVIEW</p>
+      <h1 id="auth-title">先看看，<em>單字如何變成故事。</em></h1>
+      <p id="auth-description" class="muted">目前是前端模擬版本，不會連接 Firebase 或外部 AI 服務。</p>
+      <p id="auth-error" class="auth-error" role="alert" hidden></p>
+      <button id="mock-sign-in" class="button button-primary">以模擬帳號開始</button>
+      <p class="auth-footnote">操作資料只保存在目前瀏覽器，可用登出按鈕返回此畫面。</p>
+    </div>
+  </section>
+  <div class="app-shell" id="app-shell" hidden>
+    <aside class="sidebar" aria-label="主要導覽">
+      <a class="brand" href="#today" aria-label="VocaTale 首頁"><span class="brand-mark">V</span><span>VocaTale<small>WORDS IN CONTEXT</small></span></a>
+      <div class="nav-label">學習空間</div>
+      <nav class="nav-list">
+        <button class="nav-item is-active" data-view="today"><span>◷</span>今日學習</button>
+        <button class="nav-item" data-view="vocab"><span>▤</span>我的單字庫</button>
+        <button class="nav-item" data-view="history"><span>↺</span>故事紀錄</button>
+        <button class="nav-item" data-view="settings"><span>⚙</span>偏好設定</button>
+      </nav>
+      <div class="sidebar-bottom"><div class="mini-profile"><span class="avatar">C</span><span><strong id="profile-name">學習者</strong><small id="profile-email">模擬帳號</small></span></div><button id="sign-out" class="text-button">登出</button></div>
+    </aside>
+    <main class="main-area">
+      <header class="topbar"><button id="mobile-menu" class="icon-button" aria-label="開啟導覽">☰</button><div><p class="eyebrow">TOEFL VOCABULARY STUDIO</p><h1 id="page-title">今日學習</h1></div><div class="topbar-right"><span class="demo-pill" id="mode-pill"><i></i>模擬登入</span><button class="avatar avatar-button" id="top-avatar" aria-label="目前使用者">C</button></div></header>
+      <div id="app-notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <section class="view is-visible" id="view-today">
+        <div class="welcome-row"><div><p class="muted" id="today-date"></p><h2>讓今天的單字，<em>變成一段故事。</em></h2><p class="muted">用語境記憶托福單字，穩穩累積每一次進步。</p></div><div class="streak-card"><span class="streak-icon">✦</span><span><strong id="streak-count">0 天</strong><small>持續學習</small></span></div></div>
+        <div class="stats-grid"><article class="stat-card"><span class="stat-icon lavender">▤</span><span class="stat-label">字庫總量</span><strong id="stat-total">0</strong><small>已收藏單字</small></article><article class="stat-card"><span class="stat-icon peach">✦</span><span class="stat-label">今日新字</span><strong id="stat-new">0</strong><small>最多每日 5 個</small></article><article class="stat-card"><span class="stat-icon mint">↻</span><span class="stat-label">待複習</span><strong id="stat-due">0</strong><small>已到期單字</small></article><article class="stat-card"><span class="stat-icon sky">✓</span><span class="stat-label">已熟練</span><strong id="stat-mastered">0</strong><small>完成全部階段</small></article></div>
+        <div class="content-grid"><article class="panel daily-panel"><div class="panel-heading"><div><span class="section-kicker">YOUR DAILY PLAN</span><h3>今日學習清單</h3></div><button class="link-button" data-go="vocab">管理字庫 <span>→</span></button></div><div id="today-list" class="daily-list"></div><div class="panel-footer"><span id="daily-summary" class="muted">今日進度</span><button id="start-study" class="button button-primary">開始今日學習 <span>→</span></button></div></article>
+          <aside class="panel quick-panel"><span class="section-kicker">QUICK ACTION</span><h3>新增學習單字</h3><p class="muted">把剛遇到的好字加入字庫，明天開始安排複習。</p><form id="quick-add-form" class="stack-form"><label for="quick-word">英文單字</label><input id="quick-word" name="word" placeholder="例如：resilient" required><label for="quick-meaning">中文意思 <span class="optional">選填</span></label><input id="quick-meaning" name="chinese" placeholder="例如：有韌性的"><button class="button button-dark" type="submit">＋ 加入單字</button></form><div class="tip-box"><span>✧</span><p>小提醒：穩定複習比一次背很多更有效。</p></div></aside></div>
+        <article class="panel recent-panel"><div class="panel-heading"><div><span class="section-kicker">RECENT STORIES</span><h3>最近生成的故事</h3></div><button class="link-button" data-go="history">查看全部 <span>→</span></button></div><div id="recent-stories" class="recent-stories"></div></article>
+      </section>
+      <section class="view" id="view-vocab"><div class="page-intro"><div><p class="section-kicker">YOUR WORD COLLECTION</p><h2>我的單字庫</h2><p class="muted">管理字卡、匯入新單字，查看每個單字的複習進度。</p></div><button id="open-import" class="button button-primary">＋ 匯入單字</button></div><article class="panel import-panel" id="import-panel" hidden><div class="panel-heading"><div><span class="section-kicker">ADD VOCABULARY</span><h3>匯入單字</h3></div><button class="icon-button" id="close-import" aria-label="關閉匯入">×</button></div><div class="import-tabs"><button class="tab-button is-active" data-import-tab="file">上傳 CSV／TXT</button><button class="tab-button" data-import-tab="manual">手動新增</button></div><div id="import-file-panel"><label class="dropzone" for="vocab-file"><span class="upload-icon">↑</span><strong>選擇或拖曳檔案到這裡</strong><small>支援 CSV、TXT；格式：英文單字, 中文意思</small><input id="vocab-file" type="file" accept=".csv,.txt,text/plain,text/csv"></label><label class="field-label" for="import-deck">字庫分類</label><input id="import-deck" class="field-input" placeholder="例如：TOEFL Week 1" value="TOEFL"><button class="button button-primary" id="import-file-button">匯入檔案</button></div><form id="manual-import-panel" hidden><label class="field-label" for="manual-words">每行一個單字，可用逗號或 Tab 分隔中文意思</label><textarea id="manual-words" class="field-input" rows="5" placeholder="abundant, 豐富的&#10;contribute, 貢獻"></textarea><label class="field-label" for="manual-deck">字庫分類</label><input id="manual-deck" class="field-input" value="TOEFL"><button class="button button-primary">加入字庫</button></form><p id="import-message" class="muted" aria-live="polite"></p></article><article class="panel vocab-panel"><div class="toolbar"><div class="search-box"><span>⌕</span><input id="vocab-search" placeholder="搜尋單字或中文意思" aria-label="搜尋單字"></div><select id="deck-filter" aria-label="依字庫分類篩選"><option value="">所有分類</option></select><select id="stage-filter" aria-label="依熟練度篩選"><option value="">所有熟練度</option><option value="0">新字</option><option value="1,2,3,4">複習中</option><option value="5">已熟練</option></select></div><div id="vocab-table-wrap"></div></article></section>
+      <section class="view" id="view-study"><div class="page-intro"><div><p class="section-kicker">LEARN IN CONTEXT</p><h2>今日學習內容</h2><p class="muted">單字卡、記憶聯想與閱讀故事一次完成。</p></div><button class="button button-quiet" data-go="today">← 回今日總覽</button></div><div id="study-feedback" aria-live="polite"></div><div id="study-content"></div><div id="review-actions" class="review-actions" hidden><p>完成今天的複習了嗎？</p><button class="button button-quiet" id="forgot-words">還不熟悉</button><button class="button button-primary" id="complete-review">完成今日複習</button></div></section>
+      <section class="view" id="view-history"><div class="page-intro"><div><p class="section-kicker">YOUR READING ARCHIVE</p><h2>故事紀錄</h2><p class="muted">重新閱讀已儲存的內容，不會再次生成或消耗 AI 額度。</p></div></div><div id="history-list" class="history-grid"></div><article id="history-detail" class="panel history-detail" hidden></article></section>
+      <section class="view" id="view-settings"><div class="page-intro"><div><p class="section-kicker">MAKE IT YOURS</p><h2>偏好設定</h2><p class="muted">調整抽字方式與故事風格，讓學習符合你的節奏。</p></div></div><article class="panel settings-panel"><p id="old-key-notice" class="notice" hidden>偵測到舊版存在本機的 Gemini API Key。此版本不會使用或上傳它。<button id="clear-old-api-key" class="button button-quiet">清除舊金鑰</button></p><div class="settings-section"><div><h3>每日新字抽選方式</h3><p class="muted">選擇今日新單字的排列方式。</p></div><div class="segmented" role="group" aria-label="抽字模式"><button data-draw-mode="random">隨機抽選</button><button data-draw-mode="alphabetical">依字母順序</button></div></div><div class="settings-section"><div><h3>故事風格</h3><p class="muted">最多選擇 3 種喜歡的風格。</p></div><div id="style-options" class="style-options"></div></div><div class="settings-section settings-prompt"><div><h3>自訂故事提示</h3><p class="muted">補充你希望故事呈現的主題或氛圍。</p></div><textarea id="style-prompt" class="field-input" rows="4" placeholder="例如：以海洋生物研究為背景，語氣溫暖。"></textarea></div><div class="settings-actions"><p id="settings-status" class="muted" aria-live="polite">設定會自動儲存。</p><button id="reset-settings" class="button button-quiet">恢復預設</button></div></article><article class="panel account-panel"><div class="panel-heading"><div><span class="section-kicker">ACCOUNT</span><h3>登入狀態</h3></div><span class="demo-pill" id="account-mode"><i></i>模擬登入</span></div><p id="account-description" class="muted">目前使用本機模擬帳號；設定、字庫、複習進度和故事僅保存在這個瀏覽器。</p><button class="button button-quiet" id="switch-user" hidden>切換帳戶</button></article></section>
+      <footer class="app-footer">VocaTale <span>·</span> TOEFL vocabulary through stories</footer>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
