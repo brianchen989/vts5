@@ -11,12 +11,15 @@
   <section id="auth-screen" class="auth-screen" aria-labelledby="auth-title" hidden>
     <div class="auth-card">
       <a class="brand auth-brand" href="#"><span class="brand-mark">V</span><span>VocaTale<small>WORDS IN CONTEXT</small></span></a>
-      <p class="section-kicker">FRONTEND PREVIEW</p>
+      <p class="section-kicker">YOUR PERSONAL VOCABULARY SPACE</p>
       <h1 id="auth-title">先看看，<em>單字如何變成故事。</em></h1>
-      <p id="auth-description" class="muted">目前是前端模擬版本，不會連接 Firebase 或外部 AI 服務。</p>
+      <p id="auth-description" class="muted">登入 Google 帳號後，學習紀錄與單字庫會同步到你的其他裝置。</p>
       <p id="auth-error" class="auth-error" role="alert" hidden></p>
-      <button id="mock-sign-in" class="button button-primary">以模擬帳號開始</button>
-      <p class="auth-footnote">操作資料只保存在目前瀏覽器，可用登出按鈕返回此畫面。</p>
+      <button id="google-sign-in" class="button google-button" hidden><span class="google-mark" aria-hidden="true">G</span>使用 Google 帳號登入</button>
+      <p id="firebase-setup-hint" class="setup-hint" hidden></p>
+      <div class="auth-divider"><span>或先試用</span></div>
+      <button id="mock-sign-in" class="button button-primary preview-button">以模擬帳號預覽</button>
+      <p class="auth-footnote">模擬帳號的資料只保存在目前裝置，不會與 Google 帳號同步。</p>
     </div>
   </section>
   <div class="app-shell" id="app-shell" hidden>

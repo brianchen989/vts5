@@ -79,17 +79,28 @@ function setUserUI() {
   byId('profile-email').textContent = user.email;
   byId('top-avatar').textContent = initial;
   document.querySelector('.avatar').textContent = initial;
-  const label = '模擬登入';
+  const cloud = dataService.isCloudMode();
+  const label = cloud ? 'Google 帳號' : '模擬登入';
   byId('mode-pill').innerHTML = `<i></i>${label}`;
   byId('account-mode').innerHTML = `<i></i>${label}`;
-  byId('account-description').textContent = '目前使用本機模擬帳號；設定、字庫、複習進度和故事僅保存在這個瀏覽器。';
+  byId('account-description').textContent = cloud
+    ? '已使用 Google 帳號登入。偏好設定、單字庫、複習進度與故事紀錄會儲存在雲端，登入同一帳號即可在其他裝置查看。'
+    : '目前使用本機模擬帳號；設定、字庫、複習進度和故事僅保存在這個瀏覽器。';
   byId('switch-user').hidden = true;
 }
-function showAuthScreen(message = '先以模擬帳號進入，檢視前端操作流程。') {
+function showAuthScreen(message = dataService.isFirebaseConfigured
+  ? '使用 Google 帳號登入，讓你的設定、字庫、複習進度與故事紀錄在各裝置保持同步。'
+  : '先以模擬帳號預覽操作。要啟用 Google 登入與跨裝置同步，請先依 README 設定 Firebase。') {
   byId('app-shell').hidden = true;
   byId('auth-screen').hidden = false;
   byId('auth-description').textContent = message;
   byId('auth-error').hidden = true;
+  byId('google-sign-in').hidden = !dataService.isFirebaseConfigured;
+  const hint = byId('firebase-setup-hint');
+  hint.hidden = dataService.isFirebaseConfigured && !dataService.getSetupError();
+  hint.textContent = dataService.isFirebaseConfigured
+    ? (dataService.getSetupError()?.message || '')
+    : '尚未設定 Firebase。Google 登入與跨裝置同步需先依 README 建立 Firebase 專案並填入網頁設定。';
 }
 async function migrateLegacyStyle() {
   const oldPrompt = getStylePrompt();
@@ -163,6 +174,21 @@ function bindEvents() {
     catch (error) { byId('auth-error').textContent = error.message; byId('auth-error').hidden = false; }
     finally { byId('mock-sign-in').disabled = false; }
   });
+  byId('google-sign-in').addEventListener('click', async () => {
+    const button = byId('google-sign-in');
+    button.disabled = true;
+    byId('auth-error').hidden = true;
+    try { await openWorkspace(await dataService.signInGoogle()); }
+    catch (error) {
+      const messages = {
+        'auth/popup-closed-by-user': '登入視窗已關閉，想登入時可以再試一次。',
+        'auth/unauthorized-domain': '這個網站網域尚未加入 Firebase 的授權網域。請依 README 將目前網址加入 Authorized domains。',
+        'auth/popup-blocked': '瀏覽器擋住登入視窗了，請允許此網站開啟彈出視窗後重試。',
+      };
+      byId('auth-error').textContent = messages[error.code] || error.message || 'Google 登入失敗，請稍後再試。';
+      byId('auth-error').hidden = false;
+    } finally { button.disabled = false; }
+  });
   byId('clear-old-api-key').addEventListener('click', () => {
     clearApiKey();
     byId('old-key-notice').hidden = true;
@@ -208,7 +234,7 @@ function bindEvents() {
   byId('style-prompt').addEventListener('input', () => { clearTimeout(promptTimer); byId('settings-status').textContent = '正在儲存…'; promptTimer = setTimeout(() => saveSettings({ stylePrompt: byId('style-prompt').value }), 450); });
   byId('reset-settings').addEventListener('click', async () => { await saveSettings({ drawMode: 'random', selectedTags: ['toefl-academic'], stylePrompt: DEFAULT_STYLE_PROMPT }); toast('已恢復預設設定'); });
   byId('sign-out').addEventListener('click', async () => {
-    await dataService.signOutMock();
+    await dataService.signOut();
     byId('app-shell').hidden = true;
     showAuthScreen();
   });
@@ -216,7 +242,11 @@ function bindEvents() {
 async function init() {
   byId('today-date').textContent = escapeHtmlDate(new Date());
   bindEvents();
-  if (dataService.isSignedIn()) await openWorkspace(await dataService.getMe());
-  else showAuthScreen();
+  const signedInUser = await dataService.initialize();
+  if (signedInUser && dataService.isCloudMode()) await openWorkspace(await dataService.getMe());
+  else if (dataService.isSignedIn()) await openWorkspace(await dataService.getMe());
+  else showAuthScreen(dataService.isFirebaseConfigured
+    ? '使用 Google 帳號登入，讓你的設定、字庫、複習進度與故事紀錄在各裝置保持同步。'
+    : '先以模擬帳號預覽操作。要啟用 Google 登入與跨裝置同步，請先依 README 設定 Firebase。');
 }
 init();

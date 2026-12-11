@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInAs(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validSettings(settings) {
+      return settings is map
+        && settings.keys().hasOnly(['drawMode', 'selectedTags', 'stylePrompt'])
+        && settings.keys().hasAll(['drawMode', 'selectedTags', 'stylePrompt'])
+        && settings.drawMode in ['random', 'alphabetical']
+        && settings.selectedTags is list
+        && settings.selectedTags.size() <= 3
+        && settings.selectedTags.hasOnly(['toefl-academic', 'mystery', 'scifi', 'campus-life'])
+        && settings.stylePrompt is string
+        && settings.stylePrompt.size() <= 3000;
+    }
+
+    function validUser(data) {
+      return data.keys().hasOnly(['settings'])
+        && data.keys().hasAll(['settings'])
+        && validSettings(data.settings);
+    }
+
+    function validDateOrNull(value) {
+      return value == null || (value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+    }
+
+    function validVocab(data) {
+      return data.keys().hasOnly(['word', 'chinese', 'example', 'deck', 'stage', 'lastReviewed', 'nextReviewDate', 'randomKey'])
+        && data.keys().hasAll(['word', 'chinese', 'deck', 'stage', 'lastReviewed', 'nextReviewDate', 'randomKey'])
+        && data.word is string && data.word.size() > 0 && data.word.size() <= 100
+        && data.chinese is string && data.chinese.size() <= 500
+        && (!('example' in data) || (data.example is string && data.example.size() <= 2000))
+        && data.deck is string && data.deck.size() > 0 && data.deck.size() <= 100
+        && data.stage is int && data.stage >= 0 && data.stage <= 5
+        && validDateOrNull(data.lastReviewed)
+        && validDateOrNull(data.nextReviewDate)
+        && data.randomKey is number && data.randomKey >= 0 && data.randomKey <= 1;
+    }
+
+    function validArticle(article) {
+      return article == null || (article is map
+        && article.keys().hasOnly(['title', 'content', 'targetWords', 'missingWords'])
+        && article.keys().hasAll(['title', 'content', 'targetWords', 'missingWords'])
+        && article.title is string && article.title.size() <= 300
+        && article.content is string && article.content.size() <= 100000
+        && article.targetWords is list && article.targetWords.size() <= 100
+        && article.missingWords is list && article.missingWords.size() <= 100);
+    }
+
+    function validStudySet(data) {
+      return data is map
+        && data.keys().hasOnly(['model', 'stylePromptUsed', 'newWords', 'reviewWords', 'newWordCards', 'newWordsArticle', 'reviewArticles'])
+        && data.keys().hasAll(['model', 'stylePromptUsed', 'newWords', 'reviewWords', 'newWordCards', 'newWordsArticle', 'reviewArticles'])
+        && data.model is string && data.model.size() <= 100
+        && data.stylePromptUsed is string && data.stylePromptUsed.size() <= 3000
+        && data.newWords is list && data.newWords.size() <= 5
+        && data.reviewWords is list && data.reviewWords.size() <= 100
+        && data.newWordCards is list && data.newWordCards.size() <= 5
+        && validArticle(data.newWordsArticle)
+        && data.reviewArticles is list && data.reviewArticles.size() <= 100;
+    }
+
+    function validStory(data) {
+      return data.keys().hasOnly(['studySet', 'createdAt'])
+        && data.keys().hasAll(['studySet', 'createdAt'])
+        && validStudySet(data.studySet)
+        && data.createdAt is string
+        && data.createdAt.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*Z$');
+    }
+
+    match /users/{uid} {
+      allow read: if signedInAs(uid);
+      allow create, update: if signedInAs(uid) && validUser(request.resource.data);
+      allow delete: if signedInAs(uid);
+
+      match /vocab/{wordId} {
+        allow read: if signedInAs(uid);
+        allow create, update: if signedInAs(uid) && validVocab(request.resource.data);
+        allow delete: if signedInAs(uid);
+      }
+
+      match /stories/{storyId} {
+        allow read: if signedInAs(uid);
+        allow create, update: if signedInAs(uid) && validStory(request.resource.data);
+        allow delete: if signedInAs(uid);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
