@@ -1,24 +1,39 @@
-# VocaTale 前端模擬版
+# VocaTale
 
-本階段依最終系統規格完成 HTML、CSS 與原生 JavaScript ES Modules 前端。登入、資料存取和故事內容皆使用本機模擬服務；目前不連接 Firebase、GitHub API 或外部 AI。
+VocaTale is a static web app for learning TOEFL vocabulary through stories. It can run in local preview mode or use Google sign-in with Firebase Authentication and Cloud Firestore. GitHub Pages hosts the static files; Firebase stores each signed-in learner's settings, vocabulary, review progress, and saved stories so the same Google account can use them on multiple devices.
 
-## 本機預覽
+## Turn on Google sign-in and sync
 
-在此資料夾開啟終端機並執行：
+1. Create a Firebase project and register a **Web app** in Firebase Console. Copy its web config into `js/firebase-config.js` (`apiKey`, `authDomain`, `projectId`, and `appId`). These web config values identify the project; never put a service-account private key in this frontend.
+2. In **Authentication → Sign-in method**, enable **Google** and set the support email.
+3. In **Authentication → Settings → Authorized domains**, add `localhost` for local development and the GitHub Pages hostname for your account (for example, `your-name.github.io`). Add your own domain too if you use one.
+4. Create a **Cloud Firestore Standard** database. In **Firestore → Rules**, publish the rules from `firestore.rules`. The rules allow each authenticated user to read and write only `users/{their-uid}` and that user's `vocab` and `stories` subcollections.
+5. Save `js/firebase-config.js`, then deploy the site to GitHub Pages as described below. After setup, the login page shows **使用 Google 帳號登入**. The preview button remains local-only.
+
+The web API key is necessarily visible in a browser app. Restrict it to your deployed web domains in Google Cloud Console. Firestore authorization comes from Authentication and the security rules, not from hiding this key.
+
+## Deploy to GitHub Pages
+
+This project has no build step. Put `index.html`, `css/`, and `js/` at the repository root, then push the project to GitHub. In the repository, open **Settings → Pages**, choose **Deploy from a branch**, select your publishing branch (usually `main`) and the root folder `/`, then save. GitHub Pages will publish the site at `https://<your-name>.github.io/<repository>/`.
+
+For a repository named `<your-name>.github.io`, the site is published at `https://<your-name>.github.io/`. In Firebase Authorized domains, enter only the hostname (`<your-name>.github.io`), without `https://` or the repository path. If you later add a custom domain, authorize that hostname too.
+
+## Local preview
+
+Serve the app over HTTP (ES modules and Google sign-in do not work reliably from a `file://` URL):
 
 ```powershell
 py -m http.server 4173
 ```
 
-開啟 `http://localhost:4173`，按「以模擬帳號開始」。
+Open `http://localhost:4173`. With Firebase configured, Google sign-in uses the cloud account. **以模擬帳號預覽** is for local-only demo data and does not sync. The sample/mock data already in a browser is not automatically copied to a Google account.
 
-## 可操作流程
+## Data model
 
-- 首頁查看每日新字、到期複習、熟練數量與最近故事。
-- 字庫頁可搜尋、依分類或熟練度篩選，手動新增單字，或匯入 CSV／TXT。
-- 開始學習會模擬產生單字卡、目標字加粗文章及每批最多 6 字的複習文章；內容不呼叫 AI。
-- 按「完成今日複習」或「還不熟悉」更新模擬 SRS 進度；間隔為 1、3、7、21 天，日期採 Asia/Taipei。
-- 設定頁可調整抽字方式、風格標籤及自訂提示。資料以 `localStorage` 保存在目前瀏覽器。
-- 登出會回到模擬登入頁；再次登入後可繼續本機資料。
+- `users/{uid}`: learning preferences only.
+- `users/{uid}/vocab/{encoded-word}`: word details and spaced-repetition progress.
+- `users/{uid}/stories/{story-id}`: generated learning stories, newest 50 shown.
 
-舊版存在瀏覽器的 Gemini API Key 不會被讀取或上傳；設定頁只會提示使用者清除舊值。資料服務集中在 `js/modules/dataService.js`，之後可替換為 Firebase adapter。
+Review dates are kept as Taiwan-local `YYYY-MM-DD` strings because the scheduler compares calendar days. Story creation times are UTC ISO strings. Google profile details are read from Firebase Authentication and are not copied into Firestore.
+
+`firestore.rules` are prototype rules for this app's current data model. Review them in Firebase Rules Playground or the Emulator Suite before broadly sharing the app, especially after changing stored fields. Do not replace them with public read/write rules.
