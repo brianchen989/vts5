@@ -52,8 +52,9 @@ service cloud.firestore {
 
     function validStudySet(data) {
       return data is map
-        && data.keys().hasOnly(['model', 'stylePromptUsed', 'newWords', 'reviewWords', 'newWordCards', 'newWordsArticle', 'reviewArticles'])
+        && data.keys().hasOnly(['model', 'stylePromptUsed', 'newWords', 'reviewWords', 'newWordCards', 'newWordsArticle', 'reviewArticles', 'generationSource'])
         && data.keys().hasAll(['model', 'stylePromptUsed', 'newWords', 'reviewWords', 'newWordCards', 'newWordsArticle', 'reviewArticles'])
+        && (!('generationSource' in data) || data.generationSource in ['mock', 'gemini'])
         && data.model is string && data.model.size() <= 100
         && data.stylePromptUsed is string && data.stylePromptUsed.size() <= 3000
         && data.newWords is list && data.newWords.size() <= 5

@@ -4,7 +4,8 @@ import { generateStudySet, DEFAULT_STYLE_PROMPT, STYLE_PRESETS } from './modules
 import { localDateKey, pickNewWords, getDueWords, scheduleReview } from './modules/srsScheduler.js';
 import { parseVocabText, normalizeVocabRows } from './modules/vocabImporter.js';
 import { renderTodayList, renderVocabTable, renderStudySet, renderStories, renderLoading, renderError, renderStatusMessage } from './ui/renderer.js';
-import { getApiKey, clearApiKey, getStylePrompt, clearStylePrompt } from './utils/storage.js';
+import { getApiKey, clearApiKey, getGeminiApiKey, isGeminiApiKeyRemembered, saveGeminiApiKey, clearGeminiApiKey, getStylePrompt, clearStylePrompt } from './utils/storage.js';
+import { verifyGeminiApiKey } from './modules/geminiService.js';
 
 const titles = { today: '今日學習', vocab: '我的單字庫', study: '今日學習內容', history: '故事紀錄', settings: '偏好設定' };
 let user, settings, vocab = [], stories = [], currentStudySet, activeWords = [], toastTimer;
@@ -25,6 +26,7 @@ function navigate(view) {
   if (view === 'vocab') refreshVocab();
   if (view === 'history') refreshStories();
   if (view === 'today') refreshDashboard();
+  if (view === 'settings') refreshGeminiKeyUI();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function updateStats() {
@@ -87,6 +89,18 @@ function setUserUI() {
     ? '已使用 Google 帳號登入。偏好設定、單字庫、複習進度與故事紀錄會儲存在雲端，登入同一帳號即可在其他裝置查看。'
     : '目前使用本機模擬帳號；設定、字庫、複習進度和故事僅保存在這個瀏覽器。';
   byId('switch-user').hidden = true;
+}
+function setGeminiKeyStatus(message, error = false) {
+  const status = byId('gemini-key-status');
+  status.textContent = message;
+  status.classList.toggle('error', error);
+}
+function refreshGeminiKeyUI() {
+  const saved = Boolean(getGeminiApiKey());
+  byId('remember-gemini-key').checked = isGeminiApiKeyRemembered();
+  byId('clear-gemini-key').hidden = !saved;
+  if (saved) setGeminiKeyStatus(`已在此瀏覽器設定 Gemini Key（${isGeminiApiKeyRemembered() ? '記住此裝置' : '僅此分頁工作階段'}）。Key 不會顯示在畫面，也不會同步到 Firebase。`);
+  else setGeminiKeyStatus('尚未設定 Key，文章會使用模擬內容。測試時會向 Google 查詢模型資訊，不會生成文章。');
 }
 function showAuthScreen(message = dataService.isFirebaseConfigured
   ? '使用 Google 帳號登入，讓你的設定、字庫、複習進度與故事紀錄在各裝置保持同步。'
@@ -193,6 +207,33 @@ function bindEvents() {
     clearApiKey();
     byId('old-key-notice').hidden = true;
     toast('已清除舊版本機 Gemini API Key');
+  });
+  byId('toggle-gemini-key').addEventListener('click', (event) => {
+    const input = byId('gemini-key-input');
+    input.type = input.type === 'password' ? 'text' : 'password';
+    event.currentTarget.textContent = input.type === 'password' ? '顯示' : '隱藏';
+  });
+  byId('test-save-gemini-key').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const key = byId('gemini-key-input').value.trim();
+    if (!key) { setGeminiKeyStatus('請先貼上你的 Gemini API Key。', true); return; }
+    button.disabled = true;
+    setGeminiKeyStatus('正在確認 Key 和 Gemini 模型連線…');
+    try {
+      await verifyGeminiApiKey(key, 'gemini-3.5-flash-lite');
+      saveGeminiApiKey(key, byId('remember-gemini-key').checked);
+      byId('gemini-key-input').value = '';
+      refreshGeminiKeyUI();
+      setGeminiKeyStatus('Key 測試成功並已儲存。之後生成文章會呼叫 Gemini，使用你的 Gemini 額度。');
+    } catch (error) {
+      setGeminiKeyStatus(error.message || 'Key 測試失敗，請確認 Key 和網路連線。', true);
+    } finally { button.disabled = false; }
+  });
+  byId('clear-gemini-key').addEventListener('click', () => {
+    clearGeminiApiKey();
+    byId('gemini-key-input').value = '';
+    refreshGeminiKeyUI();
+    toast('已清除此瀏覽器的 Gemini Key');
   });
   document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.view)));
   document.querySelectorAll('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));

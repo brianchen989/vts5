@@ -12,6 +12,14 @@ VocaTale is a static web app for learning TOEFL vocabulary through stories. It c
 
 The web API key is necessarily visible in a browser app. Restrict it to your deployed web domains in Google Cloud Console. Firestore authorization comes from Authentication and the security rules, not from hiding this key.
 
+## Gemini story generation with your own API key
+
+After signing in, open **偏好設定 → Gemini API Key**, paste a key created in Google AI Studio, then choose **測試並儲存**. The test checks model access without generating text. When a key is saved, new vocabulary cards and stories are generated through Gemini and use that key owner's Gemini quota. Without a saved key, the app stays in clearly labeled local mock mode.
+
+The key is stored only in this browser: by default for the current browser session, or in this device's local browser storage if **記住在這台裝置** is selected. It is never sent to Firebase or synchronized to other devices. Each device needs its own key entry. Browser storage is not a secure vault, and a browser-side key can be inspected by scripts running on the page; use this only if you accept that tradeoff. Google recommends keeping API keys on a server for shared-key production apps. The website sends each generation prompt directly to Google Gemini.
+
+This project uses `gemini-3.5-flash-lite` by default. After changing files, publish the updated `firestore.rules` in Firebase Console so cloud story records can store the optional `generationSource` label.
+
 ## Deploy to GitHub Pages
 
 This project has no build step. Put `index.html`, `css/`, and `js/` at the repository root, then push the project to GitHub. In the repository, open **Settings → Pages**, choose **Deploy from a branch**, select your publishing branch (usually `main`) and the root folder `/`, then save. GitHub Pages will publish the site at `https://<your-name>.github.io/<repository>/`.

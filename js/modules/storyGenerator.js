@@ -6,7 +6,7 @@
 
 import { dataService } from './dataService.js';
 
-export const DEFAULT_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 export const MAX_NEW_WORDS = 5;
 export const REVIEW_BATCH_SIZE = 6;
 
@@ -393,19 +393,19 @@ async function generateStructuredContent({
     });
   } catch (error) {
     if (error instanceof StoryGeneratorError) throw error;
-    throw new StoryGeneratorError(error?.message || '模擬故事服務發生錯誤。', 'MOCK_SERVICE_ERROR');
+    throw new StoryGeneratorError(error?.message || '文章生成服務發生錯誤。', 'GENERATION_ERROR');
   }
 
   if (data?.error) {
     throw new StoryGeneratorError(
-      data.error.message || '模擬故事服務無法完成內容。',
-      'MOCK_SERVICE_ERROR'
+      data.error.message || '文章生成服務無法完成內容。',
+      'GENERATION_ERROR'
     );
   }
 
   if (data?.promptFeedback?.blockReason) {
     throw new StoryGeneratorError(
-      '模擬故事服務無法處理這組內容，請調整單字或風格提示後重試。',
+      '文章生成服務無法處理這組內容，請調整單字或風格提示後重試。',
       'SAFETY_BLOCKED'
     );
   }
@@ -413,7 +413,7 @@ async function generateStructuredContent({
   const candidate = data?.candidates?.[0];
   if (!candidate) {
     throw new StoryGeneratorError(
-      '模擬故事服務沒有回傳內容，請再試一次。',
+      '文章生成服務沒有回傳內容，請再試一次。',
       'EMPTY_CANDIDATES'
     );
   }
@@ -568,6 +568,7 @@ export async function generateStudySet(newWords = [], reviewWords = [], options 
 
   return {
     model: effectiveModel,
+    generationSource: dataService.isGeminiConfigured() ? 'gemini' : 'mock',
     stylePromptUsed: effectiveStylePrompt,
     newWords: cleanedNewWords,
     reviewWords: cleanedReviewWords,
