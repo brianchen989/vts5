@@ -7,7 +7,7 @@ VocaTale is a static web app for learning TOEFL vocabulary through stories. It c
 1. Create a Firebase project and register a **Web app** in Firebase Console. Copy its web config into `js/firebase-config.js` (`apiKey`, `authDomain`, `projectId`, and `appId`). These web config values identify the project; never put a service-account private key in this frontend.
 2. In **Authentication → Sign-in method**, enable **Google** and set the support email.
 3. In **Authentication → Settings → Authorized domains**, add `localhost` for local development and the GitHub Pages hostname for your account (for example, `your-name.github.io`). Add your own domain too if you use one.
-4. Create a **Cloud Firestore Standard** database. In **Firestore → Rules**, publish the rules from `firestore.rules`. The rules scope each signed-in user to their own profile, settings, vocabulary, stories, and study-run records.
+4. Create a **Cloud Firestore Standard** database. In **Firestore → Rules**, publish the rules from `firestore.rules`. The rules scope each signed-in user to their own profile, settings, named vocabulary libraries, words, stories, and study-run records. When the updated app first loads, it creates the default library and assigns existing words to it.
 5. Save `js/firebase-config.js`, then deploy the site to GitHub Pages as described below. After setup, the login page shows **使用 Google 帳號登入**. The preview button remains local-only.
 
 The web API key is necessarily visible in a browser app. Restrict it to your deployed web domains in Google Cloud Console. Firestore authorization comes from Authentication and the security rules, not from hiding this key.
@@ -18,11 +18,15 @@ Open **偏好設定 → Gemini API Key**, paste a key created in Google AI Studi
 
 The personal key is stored only in this browser: by default for the current browser session, or in this device's local browser storage if **記住在這台裝置** is selected. It is never sent to Firebase or synchronized to other devices. Browser storage is not a secure vault, and a browser-side key can be inspected by scripts running on the page. Personal-key requests go directly from the browser to Google Gemini. Requests using the site's default service send the prompt through the Cloudflare Worker to Google Gemini; the secret itself stays in Cloudflare. The default model is `gemini-3.5-flash-lite`; requests have a 30-second timeout.
 
-In **我的單字庫**, choose **AI 新增 5 個單字** to generate five TOEFL vocabulary entries with Traditional Chinese meanings and examples. Existing words are skipped. The feature uses the saved personal key if present; otherwise it uses the site's rate-limited Worker. The page warns when it is using the shared key and links to settings so a learner can enter a personal key if the shared quota is busy.
+In **我的單字庫**, choose **AI 新增 5 個單字** to generate five TOEFL vocabulary entries with Traditional Chinese meanings and examples in the selected library. Existing words in that library are skipped. The feature uses the saved personal key if present; otherwise it uses the site's rate-limited Worker. The page warns when it is using the shared key and links to settings so a learner can enter a personal key if the shared quota is busy.
+
+In **我的單字庫**, create, rename, and switch between named vocabulary libraries. Each library owns its words and spaced-repetition progress, so the same word can exist independently in more than one library. AI suggestions, manual entry, import, and today's study plan use the selected library. Deleting a non-default library also deletes its words and review progress. Existing words are kept in the default **我的單字庫** and migrated automatically at sign-in after publishing the updated Firestore rules.
 
 In **偏好設定 → 故事連載**, enable **所有故事接續同一個系列** to continue the new-word story and each review batch as sequential chapters. The app saves the series title, fixed setting and characters, a short plot summary, open story threads, and chapter count in the learner's settings. Turning continuity off pauses the series without deleting it; turn it on again to continue. Choose **開始新系列** to clear the saved series state so the next generated story starts at chapter 1. Existing archived stories remain unchanged. Publish the updated `firestore.rules` after deploying this feature so Firestore accepts the new preference and chapter metadata.
 
 Expand **進階故事設定（選填）** in preferences to supply a story world and/or main-character descriptions. These optional notes guide both standalone stories and serialized chapters. In an active series, custom world or character notes take precedence for future chapters.
+
+Available story styles include TOEFL academic, mystery, science-fiction adventure, campus life, isekai, and urban superpowers. Up to three styles can be combined.
 
 ### Cloudflare Worker setup and limits
 
@@ -61,8 +65,9 @@ Open `http://localhost:4173`. With Firebase configured, Google sign-in uses the 
 ## Data model
 
 - `users/{uid}`: profile fields copied from Firebase Authentication.
-- `users/{uid}/settings/preferences`: learning preferences, optional story-series continuity state, and `updatedAt`.
-- `users/{uid}/vocab/{encoded-word}`: word details and spaced-repetition progress.
+- `users/{uid}/settings/preferences`: learning preferences, selected library, optional story-series state, and `updatedAt`.
+- `users/{uid}/vocabLists/{list-id}`: each learner's named vocabulary libraries.
+- `users/{uid}/vocab/{list-and-word-id}`: word details, library membership, and library-specific spaced-repetition progress.
 - `users/{uid}/stories/{story-id}`: generated learning stories, newest 10 shown.
 - `users/{uid}/studyRuns/{run-id}`: pending/completed run state and idempotent SRS completion outcome.
 

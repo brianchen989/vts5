@@ -9,7 +9,8 @@ import { verifyGeminiApiKey } from './modules/geminiService.js';
 import { generateAiWords } from './modules/aiWordGenerator.js';
 
 const titles = { today: '今日學習', vocab: '我的單字庫', study: '今日學習內容', history: '故事紀錄', settings: '偏好設定' };
-let user, settings, vocab = [], stories = [], currentStudySet, currentStudyRunId, activeWords = [], forgottenWordIds = new Set(), toastTimer;
+let user, settings, vocab = [], stories = [], vocabLists = [], activeVocabListId = 'default', currentStudySet, currentStudyRunId, activeWords = [], forgottenWordIds = new Set(), toastTimer, vocabListDialogMode;
+let settingsSaveQueue = Promise.resolve(), pendingSettingsPatch = {}, settingsSaveRevision = 0;
 const byId = (id) => document.getElementById(id);
 const dueToday = () => getDueWords(vocab, localDateKey());
 const newToday = () => pickNewWords(vocab, { drawMode: settings.drawMode });
@@ -40,7 +41,8 @@ function refreshDashboard() {
   updateStats();
   const newWords = newToday(), due = dueToday();
   renderTodayList(byId('today-list'), newWords, due);
-  byId('daily-summary').textContent = `今日共 ${newWords.length + due.length} 個單字 · ${due.length} 個待複習`;
+  const activeListName = vocabLists.find((list) => list.id === activeVocabListId)?.name;
+  byId('daily-summary').textContent = `${activeListName ? `「${activeListName}」· ` : ''}今日共 ${newWords.length + due.length} 個單字 · ${due.length} 個待複習`;
   byId('start-study').disabled = newWords.length + due.length === 0;
   byId('recent-stories').innerHTML = stories.slice(0, 3).map((story, index) => {
     const set = story.studySet || {};
@@ -61,9 +63,21 @@ function refreshVocab() {
   select.innerHTML = '<option value="">所有分類</option>' + decks.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
   select.value = decks.includes(current) ? current : '';
 }
+function refreshVocabLists() {
+  const select = byId('vocab-list-select');
+  select.innerHTML = vocabLists.map((list) => `<option value="${escapeHtml(list.id)}">${escapeHtml(list.name)}</option>`).join('');
+  select.value = activeVocabListId;
+  byId('rename-vocab-list').disabled = !vocabLists.some((list) => list.id === activeVocabListId);
+  byId('delete-vocab-list').disabled = activeVocabListId === 'default' || !vocabLists.some((list) => list.id === activeVocabListId);
+  const current = vocabLists.find((list) => list.id === activeVocabListId);
+  byId('vocab-list-summary').textContent = current
+    ? `目前單字庫：${current.name} · ${vocab.length} 個單字；複習進度各自保存。`
+    : '正在載入單字庫…';
+}
 function refreshStories() { renderStories(byId('history-list'), stories); }
 async function syncData() {
-  [vocab, stories] = await Promise.all([dataService.getVocab(), dataService.getStories()]);
+  [vocab, stories] = await Promise.all([dataService.getVocab(activeVocabListId), dataService.getStories()]);
+  refreshVocabLists();
   refreshDashboard();
 }
 function updateStyles() {
@@ -81,9 +95,41 @@ function updateStyles() {
   byId('new-story-series').hidden = !series;
 }
 async function saveSettings(patch) {
-  settings = await dataService.saveSettings(patch);
+  settings = { ...settings, ...patch };
+  pendingSettingsPatch = { ...pendingSettingsPatch, ...patch };
+  const revision = ++settingsSaveRevision;
   updateStyles(); refreshDashboard();
-  byId('settings-status').textContent = dataService.isCloudMode() ? '設定已同步至雲端。' : '設定已儲存於此瀏覽器。';
+  byId('settings-status').className = 'muted';
+  byId('settings-status').textContent = '正在儲存…';
+  byId('retry-settings').hidden = true;
+
+  const operation = settingsSaveQueue.catch(() => {}).then(async () => {
+    const batch = pendingSettingsPatch;
+    pendingSettingsPatch = {};
+    try {
+      await dataService.saveSettings(batch);
+    } catch (error) {
+      pendingSettingsPatch = { ...batch, ...pendingSettingsPatch };
+      throw error;
+    }
+  });
+  settingsSaveQueue = operation;
+  try {
+    await operation;
+    if (revision === settingsSaveRevision) {
+      byId('settings-status').className = 'muted';
+      byId('settings-status').textContent = dataService.isCloudMode() ? '設定已同步至雲端。' : '設定已儲存於此瀏覽器。';
+      byId('retry-settings').hidden = true;
+    }
+    return settings;
+  } catch (error) {
+    if (revision === settingsSaveRevision) {
+      byId('settings-status').className = 'notice error';
+      byId('settings-status').textContent = `設定未儲存：${error.message || '發生錯誤'}。請檢查網路後重試。`;
+      byId('retry-settings').hidden = false;
+    }
+    return null;
+  }
 }
 function setUserUI() {
   const initial = (user.email || '學').slice(0, 1).toUpperCase();
@@ -137,14 +183,14 @@ function showAuthScreen(message = dataService.isFirebaseConfigured
 async function migrateLegacyStyle() {
   const oldPrompt = getStylePrompt();
   if (!settings.stylePrompt && oldPrompt) {
-    settings = await dataService.saveSettings({ stylePrompt: oldPrompt });
-    clearStylePrompt();
+    if (await saveSettings({ stylePrompt: oldPrompt })) clearStylePrompt();
   }
   byId('old-key-notice').hidden = !getApiKey();
 }
 async function openWorkspace(me) {
   user = me.user;
   settings = me.settings;
+  activeVocabListId = settings.activeVocabListId || 'default';
   vocab = [];
   stories = [];
   byId('auth-screen').hidden = true;
@@ -152,6 +198,12 @@ async function openWorkspace(me) {
   refreshAiKeyNotice();
   setUserUI(); updateStyles(); refreshDashboard();
   try {
+    vocabLists = await dataService.getVocabLists();
+    if (!vocabLists.some((list) => list.id === activeVocabListId)) {
+      activeVocabListId = 'default';
+      await saveSettings({ activeVocabListId });
+    }
+    refreshVocabLists();
     try { await migrateLegacyStyle(); }
     catch (error) { byId('settings-status').textContent = `舊風格設定尚未遷移：${error.message}`; }
     setUserUI(); updateStyles(); await syncData(); refreshVocab(); refreshStories();
@@ -198,7 +250,7 @@ async function finishReviews() {
   const button = byId('complete-review'); button.disabled = true;
   try {
     const result = await dataService.completeStudyRun(currentStudyRunId, [...forgottenWordIds]);
-    vocab = await dataService.getVocab();
+    vocab = await dataService.getVocab(activeVocabListId);
     byId('review-actions').hidden = true;
     toast(result.alreadyCompleted ? '這次學習已完成，進度沒有重複更新' : '太好了，今日複習已完成');
     navigate('today');
@@ -210,9 +262,9 @@ async function addWords(rows, deck, source = '手動新增', parseIssues = { inv
   rows.forEach((row) => { row.source = source; });
   const normalized = normalizeVocabRows(rows, deck);
   if (!normalized.length) { byId('import-message').textContent = `找不到可匯入的單字；格式錯誤 ${parseIssues.invalidCount} 筆。請確認內容。`; return; }
-  const result = await dataService.importVocab(normalized, deck);
+  const result = await dataService.importVocab(normalized, deck, activeVocabListId);
   byId('import-message').textContent = `匯入完成：新增 ${result.addedCount} 個，略過重複 ${result.skippedCount + parseIssues.duplicateCount} 個，格式錯誤 ${parseIssues.invalidCount} 筆。`;
-  vocab = await dataService.getVocab(); refreshVocab(); refreshDashboard(); toast(`成功新增 ${result.addedCount} 個單字`);
+  vocab = await dataService.getVocab(activeVocabListId); refreshVocab(); refreshVocabLists(); refreshDashboard(); toast(`成功新增 ${result.addedCount} 個單字`);
 }
 async function addAiWords() {
   const button = byId('generate-ai-words');
@@ -224,16 +276,16 @@ async function addAiWords() {
   try {
     const suggestions = await generateAiWords(vocab, 5);
     if (!suggestions.length) {
-      status.textContent = '這次推薦的單字都已在字庫中，請再按一次取得不同單字。';
+      status.textContent = '這次推薦的單字都已在目前單字庫中，請再按一次取得不同單字。';
       return;
     }
-    const result = await dataService.importVocab(suggestions, 'TOEFL');
+    const result = await dataService.importVocab(suggestions, 'TOEFL', activeVocabListId);
     await syncData();
     refreshVocab();
     const added = result.addedCount;
     const message = added === 5
-      ? '已新增 5 個 TOEFL 單字。'
-      : `已新增 ${added} 個單字；其餘候選字已存在字庫。`;
+      ? `已新增 5 個 TOEFL 單字至「${vocabLists.find((list) => list.id === activeVocabListId)?.name || '目前單字庫'}」。`
+      : `已新增 ${added} 個單字；其餘候選字已存在目前單字庫。`;
     status.textContent = message;
     toast(message);
   } catch (error) {
@@ -243,6 +295,59 @@ async function addAiWords() {
     button.disabled = false;
     button.textContent = '✦ AI 新增 5 個單字';
   }
+}
+function openVocabListDialog(mode) {
+  vocabListDialogMode = mode;
+  const current = vocabLists.find((list) => list.id === activeVocabListId);
+  byId('vocab-list-dialog-title').textContent = mode === 'create' ? '建立單字庫' : '重新命名單字庫';
+  byId('vocab-list-name').value = mode === 'rename' ? current?.name || '' : '';
+  byId('vocab-list-dialog-error').textContent = '';
+  byId('vocab-list-dialog').showModal();
+  byId('vocab-list-name').focus();
+}
+async function saveVocabList(event) {
+  event.preventDefault();
+  const button = byId('save-vocab-list');
+  button.disabled = true;
+  try {
+    const name = byId('vocab-list-name').value;
+    if (vocabListDialogMode === 'create') {
+      const list = await dataService.createVocabList(name);
+      vocabLists = await dataService.getVocabLists();
+      activeVocabListId = list.id;
+      await saveSettings({ activeVocabListId });
+      byId('vocab-search').value = '';
+      byId('deck-filter').value = '';
+      byId('stage-filter').value = '';
+      await syncData(); refreshVocab();
+      toast(`已建立「${list.name}」`);
+    } else {
+      const list = await dataService.renameVocabList(activeVocabListId, name);
+      vocabLists = await dataService.getVocabLists();
+      refreshVocabLists();
+      toast(`已重新命名為「${list.name}」`);
+    }
+    byId('vocab-list-dialog').close();
+  } catch (error) {
+    byId('vocab-list-dialog-error').textContent = error.message || '無法儲存單字庫，請再試一次。';
+  } finally { button.disabled = false; }
+}
+async function removeActiveVocabList() {
+  const list = vocabLists.find((item) => item.id === activeVocabListId);
+  if (!list || list.id === 'default') return;
+  if (!window.confirm(`確定刪除「${list.name}」嗎？其中的單字與複習進度會一併刪除，未完成的複習也需要重新開始。`)) return;
+  const button = byId('delete-vocab-list'); button.disabled = true;
+  try {
+    const result = await dataService.deleteVocabList(list.id);
+    vocabLists = await dataService.getVocabLists();
+    activeVocabListId = 'default';
+    await saveSettings({ activeVocabListId });
+    byId('deck-filter').value = '';
+    await syncData(); refreshVocab();
+    toast(`已刪除單字庫及 ${result.deletedCount} 個單字`);
+  } catch (error) {
+    toast(error.message || '無法刪除單字庫，請再試一次。');
+  } finally { button.disabled = activeVocabListId === 'default'; }
 }
 function showRecentStory(index) {
   const story = stories[index]; if (!story) return;
@@ -305,6 +410,26 @@ function bindEvents() {
     toast('已清除此瀏覽器的 Gemini Key');
   });
   byId('ai-key-settings-link').addEventListener('click', () => navigate('settings'));
+  byId('vocab-list-select').addEventListener('change', async (event) => {
+    const nextListId = event.currentTarget.value;
+    try {
+      const saved = await saveSettings({ activeVocabListId: nextListId });
+      if (!saved) throw new Error('偏好設定尚未儲存，請重試後再切換單字庫。');
+      activeVocabListId = nextListId;
+      byId('vocab-search').value = '';
+      byId('deck-filter').value = '';
+      byId('stage-filter').value = '';
+      await syncData(); refreshVocab();
+    } catch (error) {
+      byId('vocab-list-select').value = activeVocabListId;
+      toast(error.message || '無法切換單字庫。');
+    }
+  });
+  byId('create-vocab-list').addEventListener('click', () => openVocabListDialog('create'));
+  byId('rename-vocab-list').addEventListener('click', () => openVocabListDialog('rename'));
+  byId('delete-vocab-list').addEventListener('click', removeActiveVocabList);
+  byId('vocab-list-form').addEventListener('submit', saveVocabList);
+  byId('cancel-vocab-list').addEventListener('click', () => byId('vocab-list-dialog').close());
   document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.view)));
   document.querySelectorAll('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));
   byId('mobile-menu').addEventListener('click', () => document.querySelector('.sidebar').classList.toggle('is-open'));
@@ -319,7 +444,7 @@ function bindEvents() {
   });
   byId('quick-add-form').addEventListener('submit', async (event) => {
     event.preventDefault(); const form = new FormData(event.currentTarget);
-    const result = await dataService.addWord({ word: String(form.get('word')).trim(), chinese: String(form.get('chinese')).trim(), deck: 'TOEFL', source: '手動新增' });
+    const result = await dataService.addWord({ word: String(form.get('word')).trim(), chinese: String(form.get('chinese')).trim(), deck: 'TOEFL', listId: activeVocabListId, source: '手動新增' });
     if (result.addedCount) { event.currentTarget.reset(); await syncData(); toast('已加入單字庫'); } else toast('這個單字已在字庫中');
   });
   byId('open-import').addEventListener('click', () => { byId('import-panel').hidden = false; byId('import-panel').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
@@ -354,12 +479,12 @@ function bindEvents() {
   document.querySelectorAll('[data-draw-mode]').forEach((button) => button.addEventListener('click', () => saveSettings({ drawMode: button.dataset.drawMode })));
   byId('story-continuity').addEventListener('change', async (event) => {
     const enabled = event.currentTarget.checked;
-    await saveSettings({ storyContinuityEnabled: enabled });
-    toast(enabled ? '已開啟故事連載' : '已關閉連載；系列進度已保留');
+    const saved = await saveSettings({ storyContinuityEnabled: enabled });
+    toast(saved ? (enabled ? '已開啟故事連載' : '已關閉連載；系列進度已保留') : '設定尚未儲存，請使用「重試儲存設定」。');
   });
   byId('new-story-series').addEventListener('click', async () => {
-    await saveSettings({ storySeriesState: null });
-    toast('已清除目前系列；下一篇將開始新系列');
+    const saved = await saveSettings({ storySeriesState: null });
+    toast(saved ? '已清除目前系列；下一篇將開始新系列' : '設定尚未儲存，請使用「重試儲存設定」。');
   });
   let promptTimer;
   byId('style-prompt').addEventListener('input', () => { clearTimeout(promptTimer); byId('settings-status').textContent = '正在儲存…'; promptTimer = setTimeout(() => saveSettings({ stylePrompt: byId('style-prompt').value }), 450); });
@@ -374,7 +499,16 @@ function bindEvents() {
   };
   byId('advanced-story-world').addEventListener('input', saveAdvancedStorySettings);
   byId('advanced-story-characters').addEventListener('input', saveAdvancedStorySettings);
-  byId('reset-settings').addEventListener('click', async () => { await saveSettings({ drawMode: 'random', selectedTags: ['toefl-academic'], stylePrompt: DEFAULT_STYLE_PROMPT, advancedStoryWorld: '', advancedStoryCharacters: '', storyContinuityEnabled: false }); toast('已恢復預設設定'); });
+  byId('reset-settings').addEventListener('click', async () => {
+    const saved = await saveSettings({ drawMode: 'random', selectedTags: ['toefl-academic'], stylePrompt: DEFAULT_STYLE_PROMPT, advancedStoryWorld: '', advancedStoryCharacters: '', storyContinuityEnabled: false });
+    toast(saved ? '已恢復預設設定' : '預設值尚未儲存，請使用「重試儲存設定」。');
+  });
+  byId('retry-settings').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try { await saveSettings({}); }
+    finally { button.disabled = false; }
+  });
   byId('sign-out').addEventListener('click', async () => {
     await dataService.signOut();
     byId('app-shell').hidden = true;

@@ -58,7 +58,7 @@ export function renderStudySet(container, studySet) {
 export function renderReviewOutcomes(container, words, forgotten = new Set()) {
   if (!container) return;
   container.innerHTML = words.map((item) => {
-    const key = encodeURIComponent(String(item.word).toLocaleLowerCase());
+    const key = item.id || encodeURIComponent(String(item.word).toLocaleLowerCase());
     const selected = forgotten.has(key);
     return `<button type="button" class="review-outcome ${selected ? 'is-forgotten' : ''}" data-forgot-word="${key}" aria-pressed="${selected}"><strong>${escapeHtml(item.word)}</strong><span>${selected ? '尚不熟悉 · 點擊取消' : '我記得'}</span><small>點擊標記為尚不熟悉</small></button>`;
   }).join('');

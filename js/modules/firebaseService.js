@@ -11,11 +11,13 @@ const [{ initializeApp }, authSdk, storeSdk] = await Promise.all([
 const app = initializeApp(firebaseConfig);
 const auth = authSdk.getAuth(app);
 const db = storeSdk.getFirestore(app);
-const DEFAULT_SETTINGS = Object.freeze({ drawMode: 'random', selectedTags: ['toefl-academic'], stylePrompt: '', advancedStoryWorld: '', advancedStoryCharacters: '', storyContinuityEnabled: false, storySeriesState: null });
+const DEFAULT_SETTINGS = Object.freeze({ drawMode: 'random', selectedTags: ['toefl-academic'], stylePrompt: '', advancedStoryWorld: '', advancedStoryCharacters: '', storyContinuityEnabled: false, storySeriesState: null, activeVocabListId: 'default', vocabListsMigrated: false });
 const userRef = (uid) => storeSdk.doc(db, 'users', uid);
 const settingsRef = (uid) => storeSdk.doc(db, 'users', uid, 'settings', 'preferences');
 const vocabRef = (uid) => storeSdk.collection(db, 'users', uid, 'vocab');
 const vocabDoc = (uid, id) => storeSdk.doc(db, 'users', uid, 'vocab', id);
+const vocabListsRef = (uid) => storeSdk.collection(db, 'users', uid, 'vocabLists');
+const vocabListDoc = (uid, id) => storeSdk.doc(db, 'users', uid, 'vocabLists', id);
 const storiesRef = (uid) => storeSdk.collection(db, 'users', uid, 'stories');
 const studyRunsRef = (uid) => storeSdk.collection(db, 'users', uid, 'studyRuns');
 const signedInUser = () => {
@@ -24,6 +26,13 @@ const signedInUser = () => {
 };
 const copy = (value) => JSON.parse(JSON.stringify(value));
 const wordId = (word) => encodeURIComponent(String(word).trim().toLocaleLowerCase());
+const vocabDocId = (word, listId = 'default') => listId === 'default' ? wordId(word) : `vocab-list:${encodeURIComponent(listId)}:${wordId(word)}`;
+const normalizedListName = (value) => {
+  const name = String(value || '').trim().replace(/\s+/g, ' ');
+  if (!name) throw new Error('請輸入單字庫名稱。');
+  if (name.length > 80) throw new Error('單字庫名稱最多 80 個字。');
+  return name;
+};
 const fromDocs = (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
 
 export const firebaseService = Object.freeze({
@@ -68,17 +77,87 @@ export const firebaseService = Object.freeze({
   async saveSettings(patch) {
     const uid = signedInUser().uid;
     const ref = settingsRef(uid);
+    const safePatch = { ...patch };
+    if ('selectedTags' in safePatch) {
+      safePatch.selectedTags = [...new Set(Array.isArray(safePatch.selectedTags) ? safePatch.selectedTags : [])].slice(0, 3);
+    }
+    await storeSdk.setDoc(ref, { ...safePatch, updatedAt: storeSdk.serverTimestamp() }, { merge: true });
     const snapshot = await storeSdk.getDoc(ref);
-    const stored = snapshot.data() || {};
-    delete stored.updatedAt;
-    const settings = { ...copy(DEFAULT_SETTINGS), ...stored, ...patch };
-    settings.selectedTags = [...new Set(Array.isArray(settings.selectedTags) ? settings.selectedTags : [])].slice(0, 3);
-    await storeSdk.setDoc(ref, { ...settings, updatedAt: storeSdk.serverTimestamp() });
+    const settings = { ...copy(DEFAULT_SETTINGS), ...(snapshot.data() || {}) };
+    delete settings.updatedAt;
     return copy(settings);
   },
-  async getVocab() { return fromDocs(await storeSdk.getDocs(vocabRef(signedInUser().uid))); },
-  async importVocab(rows, deck = 'TOEFL') {
+  async getVocabLists() {
     const uid = signedInUser().uid;
+    const defaultRef = vocabListDoc(uid, 'default');
+    await storeSdk.runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(defaultRef);
+      if (!snapshot.exists()) {
+        const now = storeSdk.serverTimestamp();
+        transaction.set(defaultRef, { name: '我的單字庫', createdAt: now, updatedAt: now });
+      }
+    });
+
+    const preferencesRef = settingsRef(uid);
+    const preferencesSnapshot = await storeSdk.getDoc(preferencesRef);
+    const settings = { ...copy(DEFAULT_SETTINGS), ...(preferencesSnapshot.data() || {}) };
+    if (!settings.vocabListsMigrated) {
+      const existingWords = await storeSdk.getDocs(vocabRef(uid));
+      const legacy = existingWords.docs.filter((item) => !item.data().listId);
+      for (let start = 0; start < legacy.length; start += 400) {
+        const batch = storeSdk.writeBatch(db);
+        legacy.slice(start, start + 400).forEach((item) => batch.update(item.ref, { listId: 'default' }));
+        await batch.commit();
+      }
+      await storeSdk.setDoc(preferencesRef, { vocabListsMigrated: true, updatedAt: storeSdk.serverTimestamp() }, { merge: true });
+    }
+
+    const result = await storeSdk.getDocs(vocabListsRef(uid));
+    return fromDocs(result).sort((a, b) => a.id === 'default' ? (b.id === 'default' ? 0 : -1) : b.id === 'default' ? 1 : a.name.localeCompare(b.name, 'zh-TW'));
+  },
+  async createVocabList(name) {
+    const uid = signedInUser().uid;
+    const cleanName = normalizedListName(name);
+    const lists = await this.getVocabLists();
+    if (lists.some((list) => list.name.toLocaleLowerCase() === cleanName.toLocaleLowerCase())) throw new Error('已有同名的單字庫，請換一個名稱。');
+    const ref = storeSdk.doc(vocabListsRef(uid));
+    const now = storeSdk.serverTimestamp();
+    await storeSdk.setDoc(ref, { name: cleanName, createdAt: now, updatedAt: now });
+    return { id: ref.id, name: cleanName };
+  },
+  async renameVocabList(listId, name) {
+    const uid = signedInUser().uid;
+    const cleanName = normalizedListName(name);
+    const lists = await this.getVocabLists();
+    if (!lists.some((list) => list.id === listId)) throw new Error('找不到要重新命名的單字庫。');
+    if (lists.some((list) => list.id !== listId && list.name.toLocaleLowerCase() === cleanName.toLocaleLowerCase())) throw new Error('已有同名的單字庫，請換一個名稱。');
+    await storeSdk.updateDoc(vocabListDoc(uid, listId), { name: cleanName, updatedAt: storeSdk.serverTimestamp() });
+    return { id: listId, name: cleanName };
+  },
+  async deleteVocabList(listId) {
+    if (listId === 'default') throw new Error('預設單字庫不能刪除。');
+    const uid = signedInUser().uid;
+    const listRef = vocabListDoc(uid, listId);
+    const snapshot = await storeSdk.getDoc(listRef);
+    if (!snapshot.exists()) throw new Error('找不到要刪除的單字庫。');
+    const words = await storeSdk.getDocs(storeSdk.query(vocabRef(uid), storeSdk.where('listId', '==', listId)));
+    for (let start = 0; start < words.docs.length; start += 400) {
+      const batch = storeSdk.writeBatch(db);
+      words.docs.slice(start, start + 400).forEach((item) => batch.delete(item.ref));
+      await batch.commit();
+    }
+    await storeSdk.deleteDoc(listRef);
+    return { deletedCount: words.size };
+  },
+  async getVocab(listId = 'default') {
+    const uid = signedInUser().uid;
+    const result = await storeSdk.getDocs(storeSdk.query(vocabRef(uid), storeSdk.where('listId', '==', listId)));
+    return fromDocs(result);
+  },
+  async importVocab(rows, deck = 'TOEFL', listId = 'default') {
+    const uid = signedInUser().uid;
+    const listSnapshot = await storeSdk.getDoc(vocabListDoc(uid, listId));
+    if (!listSnapshot.exists()) throw new Error('找不到指定的單字庫，請重新整理後再試。');
     let addedCount = 0;
     const candidates = [];
     const knownInRequest = new Set();
@@ -87,7 +166,7 @@ export const firebaseService = Object.freeze({
       const key = word.toLocaleLowerCase();
       if (!word || knownInRequest.has(key)) continue;
       knownInRequest.add(key);
-      candidates.push({ row, word, id: wordId(word) });
+      candidates.push({ row, word, id: vocabDocId(word, listId) });
     }
 
     // Keep each atomic import below Firestore's 500-operation transaction limit.
@@ -101,6 +180,7 @@ export const firebaseService = Object.freeze({
           const { row, word, id } = chunk[index];
           transaction.set(vocabDoc(uid, id), {
             word,
+            listId,
             chinese: String(row.chinese || '').trim(),
             example: String(row.example || '').trim(),
             source: String(row.source || '匯入').trim().slice(0, 120),
@@ -119,7 +199,7 @@ export const firebaseService = Object.freeze({
     }
     return { addedCount, skippedCount: rows.length - addedCount };
   },
-  async addWord(item) { return this.importVocab([item], item.deck); },
+  async addWord(item) { return this.importVocab([item], item.deck, item.listId || 'default'); },
   async getStories() {
     const result = await storeSdk.getDocs(storeSdk.query(storiesRef(signedInUser().uid), storeSdk.orderBy('createdAt', 'desc'), storeSdk.limit(10)));
     return fromDocs(result);
@@ -129,7 +209,7 @@ export const firebaseService = Object.freeze({
     const storyRef = storeSdk.doc(storiesRef(uid));
     const runRef = storeSdk.doc(studyRunsRef(uid));
     const studyRunId = runRef.id;
-    const wordIds = [...new Set(activeWords.map((item) => wordId(item.word)))];
+    const wordIds = [...new Set(activeWords.map((item) => item.id || vocabDocId(item.word, item.listId || 'default')))];
     const title = studySet.newWordsArticle?.title || studySet.reviewArticles?.[0]?.title || '單字學習故事';
     const targetWords = [...new Set([...(studySet.newWords || []), ...(studySet.reviewWords || [])])];
     const story = {
@@ -143,10 +223,7 @@ export const firebaseService = Object.freeze({
     batch.set(storyRef, story);
     if (studySet.seriesState) {
       const preferencesRef = settingsRef(uid);
-      const preferencesSnapshot = await storeSdk.getDoc(preferencesRef);
-      const preferences = { ...copy(DEFAULT_SETTINGS), ...(preferencesSnapshot.data() || {}), storySeriesState: copy(studySet.seriesState) };
-      delete preferences.updatedAt;
-      batch.set(preferencesRef, { ...preferences, updatedAt: storeSdk.serverTimestamp() });
+      batch.set(preferencesRef, { storySeriesState: copy(studySet.seriesState), updatedAt: storeSdk.serverTimestamp() }, { merge: true });
     }
     batch.set(runRef, {
       storyId: storyRef.id,

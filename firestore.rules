@@ -6,18 +6,27 @@ service cloud.firestore {
     }
 
     function validSettings(data) {
-      return data.keys().hasOnly(['drawMode', 'selectedTags', 'stylePrompt', 'advancedStoryWorld', 'advancedStoryCharacters', 'storyContinuityEnabled', 'storySeriesState', 'updatedAt'])
-        && data.keys().hasAll(['drawMode', 'selectedTags', 'stylePrompt', 'advancedStoryWorld', 'advancedStoryCharacters', 'storyContinuityEnabled', 'storySeriesState', 'updatedAt'])
+      return data.keys().hasOnly(['drawMode', 'selectedTags', 'stylePrompt', 'advancedStoryWorld', 'advancedStoryCharacters', 'storyContinuityEnabled', 'storySeriesState', 'activeVocabListId', 'vocabListsMigrated', 'updatedAt'])
+        && data.keys().hasAll(['drawMode', 'selectedTags', 'stylePrompt', 'advancedStoryWorld', 'advancedStoryCharacters', 'storyContinuityEnabled', 'storySeriesState', 'activeVocabListId', 'vocabListsMigrated', 'updatedAt'])
         && data.drawMode in ['random', 'alphabetical']
         && data.selectedTags is list
         && data.selectedTags.size() <= 3
-        && data.selectedTags.hasOnly(['toefl-academic', 'mystery', 'scifi', 'campus-life'])
+        && data.selectedTags.hasOnly(['toefl-academic', 'mystery', 'scifi', 'campus-life', 'isekai', 'superpower-city'])
         && data.stylePrompt is string && data.stylePrompt.size() <= 3000
         && data.advancedStoryWorld is string && data.advancedStoryWorld.size() <= 1000
         && data.advancedStoryCharacters is string && data.advancedStoryCharacters.size() <= 1500
         && data.storyContinuityEnabled is bool
         && validSeriesState(data.storySeriesState)
+        && data.activeVocabListId is string && data.activeVocabListId.size() > 0 && data.activeVocabListId.size() <= 150
+        && data.vocabListsMigrated is bool
         && data.updatedAt is timestamp;
+    }
+
+    function validVocabList(data) {
+      return data.keys().hasOnly(['name', 'createdAt', 'updatedAt'])
+        && data.keys().hasAll(['name', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
     }
 
     function validSeriesState(value) {
@@ -47,9 +56,10 @@ service cloud.firestore {
     }
 
     function validVocab(data) {
-      return data.keys().hasOnly(['word', 'chinese', 'example', 'source', 'deck', 'stage', 'lastReviewed', 'nextReviewDate', 'randomKey', 'createdAt'])
-        && data.keys().hasAll(['word', 'chinese', 'deck', 'stage', 'lastReviewed', 'nextReviewDate', 'randomKey'])
+      return data.keys().hasOnly(['word', 'listId', 'chinese', 'example', 'source', 'deck', 'stage', 'lastReviewed', 'nextReviewDate', 'randomKey', 'createdAt'])
+        && data.keys().hasAll(['word', 'listId', 'chinese', 'deck', 'stage', 'lastReviewed', 'nextReviewDate', 'randomKey'])
         && data.word is string && data.word.size() > 0 && data.word.size() <= 100
+        && data.listId is string && data.listId.size() > 0 && data.listId.size() <= 150
         && data.chinese is string && data.chinese.size() <= 500
         && (!('example' in data) || (data.example is string && data.example.size() <= 2000))
         && (!('source' in data) || (data.source is string && data.source.size() <= 120))
@@ -123,12 +133,24 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /vocabLists/{listId} {
+        allow read: if signedInAs(uid);
+        allow create: if signedInAs(uid) && validVocabList(request.resource.data);
+        allow update: if signedInAs(uid) && validVocabList(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if signedInAs(uid) && listId != 'default';
+      }
+
       match /vocab/{wordId} {
         allow read: if signedInAs(uid);
         allow create: if signedInAs(uid) && validVocab(request.resource.data)
-          && 'source' in request.resource.data && 'createdAt' in request.resource.data;
+          && 'source' in request.resource.data && 'createdAt' in request.resource.data
+          && exists(/databases/$(database)/documents/users/$(uid)/vocabLists/$(request.resource.data.listId));
         allow update: if signedInAs(uid) && validVocab(request.resource.data)
-          && request.resource.data.word == resource.data.word;
+          && request.resource.data.word == resource.data.word
+          && ((!('listId' in resource.data) && request.resource.data.listId == 'default')
+            || ('listId' in resource.data && request.resource.data.listId == resource.data.listId))
+          && exists(/databases/$(database)/documents/users/$(uid)/vocabLists/$(request.resource.data.listId));
         allow delete: if signedInAs(uid);
       }
 

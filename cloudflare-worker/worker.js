@@ -1,6 +1,7 @@
 const SITE_ORIGIN = 'https://brianchen989.github.io';
 const MODEL = 'gemini-3.5-flash-lite';
 const MAX_BODY_LENGTH = 24000;
+const MAX_BODY_BYTES = MAX_BODY_LENGTH * 4;
 const MAX_PROMPT_LENGTH = 18000;
 const MAX_OUTPUT_TOKENS = 2048;
 const REQUEST_TIMEOUT_MS = 30000;
@@ -24,6 +25,35 @@ function jsonError(status, message, extraHeaders = {}) {
 async function hash(value) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function readRequestText(request) {
+  const reader = request.body?.getReader();
+  if (!reader) return '';
+
+  const chunks = [];
+  let totalBytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    totalBytes += value.byteLength;
+    if (totalBytes > MAX_BODY_BYTES) {
+      try { await reader.cancel(); } catch {}
+      const error = new Error('Request body exceeds the byte limit.');
+      error.code = 'BODY_TOO_LARGE';
+      throw error;
+    }
+    chunks.push(value);
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 async function applyRateLimits(request, env) {
@@ -68,10 +98,22 @@ export default {
     const limited = await applyRateLimits(request, env);
     if (limited) return limited;
 
+    const contentLength = Number(request.headers.get('Content-Length'));
+    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+      return jsonError(413, '請求內容太大。');
+    }
+
+    let raw;
+    try {
+      raw = await readRequestText(request);
+    } catch (error) {
+      if (error?.code === 'BODY_TOO_LARGE') return jsonError(413, '請求內容太大。');
+      return jsonError(400, '無法讀取請求內容。');
+    }
+    if (raw.length > MAX_BODY_LENGTH) return jsonError(413, '請求內容太大。');
+
     let input;
     try {
-      const raw = await request.text();
-      if (raw.length > MAX_BODY_LENGTH) return jsonError(413, '請求內容太大。');
       input = JSON.parse(raw);
     } catch {
       return jsonError(400, '請求格式必須是 JSON。');

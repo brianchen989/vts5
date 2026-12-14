@@ -10,10 +10,14 @@ const DEFAULT_SETTINGS = Object.freeze({
   advancedStoryCharacters: '',
   storyContinuityEnabled: false,
   storySeriesState: null,
+  activeVocabListId: 'default',
+  vocabListsMigrated: true,
 });
+const DEFAULT_LIST = { id: 'default', name: '我的單字庫' };
 const SEED = {
   user: { uid: 'demo-learner', email: '學習者（模擬帳號）', displayName: '學習者' },
   settings: { ...DEFAULT_SETTINGS },
+  vocabLists: [DEFAULT_LIST],
   vocab: [
     { word: 'analyze', chinese: '分析', deck: 'TOEFL', stage: 2, lastReviewed: null, nextReviewDate: '2020-01-01', randomKey: 0.12 },
     { word: 'resilient', chinese: '有韌性的', deck: 'TOEFL', stage: 1, lastReviewed: null, nextReviewDate: '2020-01-01', randomKey: 0.23 },
@@ -30,12 +34,24 @@ const SEED = {
 };
 
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
+function wordId(word) { return encodeURIComponent(String(word).trim().toLocaleLowerCase()); }
+function vocabDocId(word, listId = 'default') { return listId === 'default' ? wordId(word) : `vocab-list:${encodeURIComponent(listId)}:${wordId(word)}`; }
+function cleanListName(value) {
+  const name = String(value || '').trim().replace(/\s+/g, ' ');
+  if (!name) throw new Error('請輸入單字庫名稱。');
+  if (name.length > 80) throw new Error('單字庫名稱最多 80 個字。');
+  return name;
+}
 function readState() {
   try {
     const saved = globalThis.localStorage?.getItem(STORAGE_KEY);
     if (!saved) return clone(SEED);
     const restored = JSON.parse(saved);
-    return { ...clone(SEED), ...restored, settings: { ...clone(SEED.settings), ...(restored.settings || {}) } };
+    const merged = { ...clone(SEED), ...restored, settings: { ...clone(SEED.settings), ...(restored.settings || {}) } };
+    merged.vocabLists = Array.isArray(restored.vocabLists) ? restored.vocabLists : clone(SEED.vocabLists);
+    if (!merged.vocabLists.some((list) => list.id === 'default')) merged.vocabLists.unshift(clone(DEFAULT_LIST));
+    merged.vocab = (Array.isArray(restored.vocab) ? restored.vocab : clone(SEED.vocab)).map((item) => ({ ...item, listId: item.listId || 'default' }));
+    return merged;
   } catch { return clone(SEED); }
 }
 let state = readState();
@@ -85,10 +101,46 @@ export const dataService = Object.freeze({
     persist();
     return clone(state.settings);
   },
-  async getVocab() { await delay(); return clone(state.vocab); },
-  async importVocab(rows, deck = 'TOEFL') {
+  async getVocabLists() {
     await delay();
-    const known = new Set(state.vocab.map((item) => item.word.toLocaleLowerCase()));
+    let changed = false;
+    state.vocab = state.vocab.map((item) => {
+      if (item.listId) return item;
+      changed = true; return { ...item, listId: 'default' };
+    });
+    if (!state.settings.vocabListsMigrated) { state.settings.vocabListsMigrated = true; changed = true; }
+    if (changed) persist();
+    return clone(state.vocabLists);
+  },
+  async createVocabList(value) {
+    await delay();
+    const name = cleanListName(value);
+    if (state.vocabLists.some((list) => list.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error('已有同名的單字庫，請換一個名稱。');
+    const list = { id: `list-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, name };
+    state.vocabLists.push(list); persist(); return clone(list);
+  },
+  async renameVocabList(listId, value) {
+    await delay();
+    const name = cleanListName(value), list = state.vocabLists.find((item) => item.id === listId);
+    if (!list) throw new Error('找不到要重新命名的單字庫。');
+    if (state.vocabLists.some((item) => item.id !== listId && item.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error('已有同名的單字庫，請換一個名稱。');
+    list.name = name; persist(); return clone(list);
+  },
+  async deleteVocabList(listId) {
+    await delay();
+    if (listId === 'default') throw new Error('預設單字庫不能刪除。');
+    if (!state.vocabLists.some((item) => item.id === listId)) throw new Error('找不到要刪除的單字庫。');
+    const before = state.vocab.length;
+    state.vocab = state.vocab.filter((item) => (item.listId || 'default') !== listId);
+    state.vocabLists = state.vocabLists.filter((item) => item.id !== listId);
+    if (state.settings.activeVocabListId === listId) state.settings.activeVocabListId = 'default';
+    persist(); return { deletedCount: before - state.vocab.length };
+  },
+  async getVocab(listId = 'default') { await delay(); return clone(state.vocab.filter((item) => (item.listId || 'default') === listId).map((item) => ({ ...item, listId, id: vocabDocId(item.word, listId) }))); },
+  async importVocab(rows, deck = 'TOEFL', listId = 'default') {
+    await delay();
+    if (!state.vocabLists.some((list) => list.id === listId)) throw new Error('找不到指定的單字庫，請重新整理後再試。');
+    const known = new Set(state.vocab.filter((item) => (item.listId || 'default') === listId).map((item) => item.word.toLocaleLowerCase()));
     let addedCount = 0;
     for (const row of rows) {
       const word = String(row?.word || '').trim().replace(/\s+/g, ' ');
@@ -97,6 +149,7 @@ export const dataService = Object.freeze({
       known.add(key);
       state.vocab.push({
         word,
+        listId,
         chinese: String(row.chinese || '').trim(),
         example: String(row.example || '').trim(),
         source: String(row.source || '匯入').trim().slice(0, 120),
@@ -111,12 +164,12 @@ export const dataService = Object.freeze({
     persist();
     return { addedCount, skippedCount: rows.length - addedCount };
   },
-  async addWord(item) { return this.importVocab([item], item.deck); },
+  async addWord(item) { return this.importVocab([item], item.deck, item.listId || 'default'); },
   async saveReviews(reviews) {
     await delay();
-    const byWord = new Map(reviews.map((item) => [item.word.toLocaleLowerCase(), item]));
+    const byWord = new Map(reviews.map((item) => [item.id || vocabDocId(item.word, item.listId || 'default'), item]));
     state.vocab = state.vocab.map((item) => {
-      const update = byWord.get(item.word.toLocaleLowerCase());
+      const update = byWord.get(vocabDocId(item.word, item.listId || 'default'));
       return update ? { ...item, stage: update.stage, lastReviewed: update.lastReviewed, nextReviewDate: update.nextReviewDate } : item;
     });
     persist();
@@ -145,9 +198,12 @@ export const dataService = Object.freeze({
     if (!run) throw new Error('找不到這次學習紀錄，請重新載入後再試。');
     if (run.status === 'completed') return { alreadyCompleted: true, updatedCount: 0 };
     const forgotten = new Set(forgottenIds);
-    const updates = new Map(run.words.map((word) => [word.word.toLocaleLowerCase(), scheduleReview(word, forgotten.has(encodeURIComponent(word.word.toLocaleLowerCase())) ? 'forgot' : 'remembered', localDateKey())]));
+    const updates = new Map(run.words.map((word) => {
+      const id = word.id || vocabDocId(word.word, word.listId || 'default');
+      return [id, scheduleReview(word, forgotten.has(id) ? 'forgot' : 'remembered', localDateKey())];
+    }));
     state.vocab = state.vocab.map((word) => {
-      const next = updates.get(word.word.toLocaleLowerCase());
+      const next = updates.get(vocabDocId(word.word, word.listId || 'default'));
       return next ? { ...word, ...next } : word;
     });
     run.status = 'completed';
