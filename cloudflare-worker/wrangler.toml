@@ -1,0 +1,18 @@
+name = "vocatale-gemini-api"
+main = "worker.js"
+compatibility_date = "2026-12-14"
+workers_dev = true
+keep_vars = true
+
+# 20 generation requests per client IP per minute.
+[[ratelimits]]
+name = "IP_RATE_LIMITER"
+namespace_id = "5831042701"
+simple = { limit = 20, period = 60 }
+
+# Regional backstop: 120 requests per Cloudflare edge location per minute.
+# Change namespace_id values if they are already used elsewhere in this account.
+[[ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "5831042702"
+simple = { limit = 120, period = 60 }

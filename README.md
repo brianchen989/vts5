@@ -7,10 +7,34 @@ VocaTale is a static web app for learning TOEFL vocabulary through stories. It c
 1. Create a Firebase project and register a **Web app** in Firebase Console. Copy its web config into `js/firebase-config.js` (`apiKey`, `authDomain`, `projectId`, and `appId`). These web config values identify the project; never put a service-account private key in this frontend.
 2. In **Authentication → Sign-in method**, enable **Google** and set the support email.
 3. In **Authentication → Settings → Authorized domains**, add `localhost` for local development and the GitHub Pages hostname for your account (for example, `your-name.github.io`). Add your own domain too if you use one.
-4. Create a **Cloud Firestore Standard** database. In **Firestore → Rules**, publish the rules from `firestore.rules`. The rules allow each authenticated user to read and write only `users/{their-uid}` and that user's `vocab` and `stories` subcollections.
+4. Create a **Cloud Firestore Standard** database. In **Firestore → Rules**, publish the rules from `firestore.rules`. The rules scope each signed-in user to their own profile, settings, vocabulary, stories, and study-run records.
 5. Save `js/firebase-config.js`, then deploy the site to GitHub Pages as described below. After setup, the login page shows **使用 Google 帳號登入**. The preview button remains local-only.
 
 The web API key is necessarily visible in a browser app. Restrict it to your deployed web domains in Google Cloud Console. Firestore authorization comes from Authentication and the security rules, not from hiding this key.
+
+## Gemini story generation with your own API key
+
+Open **偏好設定 → Gemini API Key**, paste a key created in Google AI Studio, then choose **測試並儲存**. The test checks model access without generating text. When a personal key is saved, it takes priority and generation uses that key owner's Gemini quota. If no personal key is set, generation goes through the site's Cloudflare Worker using the site's server-side Gemini secret and is subject to rate limits.
+
+The personal key is stored only in this browser: by default for the current browser session, or in this device's local browser storage if **記住在這台裝置** is selected. It is never sent to Firebase or synchronized to other devices. Browser storage is not a secure vault, and a browser-side key can be inspected by scripts running on the page. Personal-key requests go directly from the browser to Google Gemini. Requests using the site's default service send the prompt through the Cloudflare Worker to Google Gemini; the secret itself stays in Cloudflare. The default model is `gemini-3.5-flash-lite`; requests have a 30-second timeout.
+
+### Cloudflare Worker setup and limits
+
+The Worker source is in [`cloudflare-worker/worker.js`](cloudflare-worker/worker.js), with rate-limit bindings in [`cloudflare-worker/wrangler.toml`](cloudflare-worker/wrangler.toml). The limits are 20 requests per client IP per minute and 120 requests per Cloudflare edge location per minute, with a 24,000-character request-body cap, an 18,000-character prompt cap, and 2,048 output tokens. Cloudflare rate-limit counters are per edge location and can exceed the threshold; these limits are not a strict daily spending cap.
+
+To deploy the Worker from this folder, install Node.js, open PowerShell in `cloudflare-worker/`, then run:
+
+```powershell
+npx wrangler login
+npx wrangler secret put GEMINI_API_KEY
+npx wrangler deploy
+```
+
+Enter the Gemini key only when Wrangler prompts for it. Keep it out of source files and GitHub. The Worker name must match the existing Cloudflare Worker. If deployment reports a rate-limit namespace ID conflict, change the corresponding `namespace_id` in `wrangler.toml` to another unique integer. The frontend uses the Worker URL in `js/modules/geminiService.js`; if the Worker URL changes, update it there too.
+
+The endpoint is publicly callable; CORS is not an access-control mechanism. Per-IP and per-edge rate limits reduce abuse but cannot guarantee a hard cost ceiling. Monitor Cloudflare and Gemini usage. The application does not add a daily global budget or CAPTCHA.
+
+After changing files, publish the updated `firestore.rules` in Firebase Console. The current rules allow each signed-in owner to access their profile, `settings/preferences`, vocabulary, stories, and study-run records. No deployment is performed by this repository checkout.
 
 ## Deploy to GitHub Pages
 
@@ -30,10 +54,12 @@ Open `http://localhost:4173`. With Firebase configured, Google sign-in uses the 
 
 ## Data model
 
-- `users/{uid}`: learning preferences only.
+- `users/{uid}`: profile fields copied from Firebase Authentication.
+- `users/{uid}/settings/preferences`: learning preferences and `updatedAt`.
 - `users/{uid}/vocab/{encoded-word}`: word details and spaced-repetition progress.
-- `users/{uid}/stories/{story-id}`: generated learning stories, newest 50 shown.
+- `users/{uid}/stories/{story-id}`: generated learning stories, newest 10 shown.
+- `users/{uid}/studyRuns/{run-id}`: pending/completed run state and idempotent SRS completion outcome.
 
-Review dates are kept as Taiwan-local `YYYY-MM-DD` strings because the scheduler compares calendar days. Story creation times are UTC ISO strings. Google profile details are read from Firebase Authentication and are not copied into Firestore.
+Review dates are kept as Taiwan-local `YYYY-MM-DD` strings because the scheduler compares calendar days. Story creation times are UTC ISO strings. Basic Google profile fields are copied from Firebase Authentication to the owner's profile document.
 
 `firestore.rules` are prototype rules for this app's current data model. Review them in Firebase Rules Playground or the Emulator Suite before broadly sharing the app, especially after changing stored fields. Do not replace them with public read/write rules.

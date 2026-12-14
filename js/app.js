@@ -1,13 +1,14 @@
 /** DOM-owning application shell. Feature/data modules stay DOM-free. */
 import { dataService } from './modules/dataService.js';
 import { generateStudySet, DEFAULT_STYLE_PROMPT, STYLE_PRESETS } from './modules/storyGenerator.js';
-import { localDateKey, pickNewWords, getDueWords, scheduleReview } from './modules/srsScheduler.js';
-import { parseVocabText, normalizeVocabRows } from './modules/vocabImporter.js';
-import { renderTodayList, renderVocabTable, renderStudySet, renderStories, renderLoading, renderError, renderStatusMessage } from './ui/renderer.js';
-import { getApiKey, clearApiKey, getStylePrompt, clearStylePrompt } from './utils/storage.js';
+import { localDateKey, pickNewWords, getDueWords } from './modules/srsScheduler.js';
+import { parseVocabTextDetailed, normalizeVocabRows } from './modules/vocabImporter.js';
+import { renderTodayList, renderVocabTable, renderStudySet, renderStories, renderReviewOutcomes, renderLoading, renderError, renderStatusMessage } from './ui/renderer.js';
+import { getApiKey, clearApiKey, getGeminiApiKey, isGeminiApiKeyRemembered, saveGeminiApiKey, clearGeminiApiKey, getStylePrompt, clearStylePrompt } from './utils/storage.js';
+import { verifyGeminiApiKey } from './modules/geminiService.js';
 
 const titles = { today: '今日學習', vocab: '我的單字庫', study: '今日學習內容', history: '故事紀錄', settings: '偏好設定' };
-let user, settings, vocab = [], stories = [], currentStudySet, activeWords = [], toastTimer;
+let user, settings, vocab = [], stories = [], currentStudySet, currentStudyRunId, activeWords = [], forgottenWordIds = new Set(), toastTimer;
 const byId = (id) => document.getElementById(id);
 const dueToday = () => getDueWords(vocab, localDateKey());
 const newToday = () => pickNewWords(vocab, { drawMode: settings.drawMode });
@@ -25,6 +26,7 @@ function navigate(view) {
   if (view === 'vocab') refreshVocab();
   if (view === 'history') refreshStories();
   if (view === 'today') refreshDashboard();
+  if (view === 'settings') refreshGeminiKeyUI();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function updateStats() {
@@ -71,7 +73,7 @@ function updateStyles() {
 async function saveSettings(patch) {
   settings = await dataService.saveSettings(patch);
   updateStyles(); refreshDashboard();
-  byId('settings-status').textContent = '設定已儲存於本機模擬資料。';
+  byId('settings-status').textContent = dataService.isCloudMode() ? '設定已同步至雲端。' : '設定已儲存於此瀏覽器。';
 }
 function setUserUI() {
   const initial = (user.email || '學').slice(0, 1).toUpperCase();
@@ -87,6 +89,18 @@ function setUserUI() {
     ? '已使用 Google 帳號登入。偏好設定、單字庫、複習進度與故事紀錄會儲存在雲端，登入同一帳號即可在其他裝置查看。'
     : '目前使用本機模擬帳號；設定、字庫、複習進度和故事僅保存在這個瀏覽器。';
   byId('switch-user').hidden = true;
+}
+function setGeminiKeyStatus(message, error = false) {
+  const status = byId('gemini-key-status');
+  status.textContent = message;
+  status.classList.toggle('error', error);
+}
+function refreshGeminiKeyUI() {
+  const saved = Boolean(getGeminiApiKey());
+  byId('remember-gemini-key').checked = isGeminiApiKeyRemembered();
+  byId('clear-gemini-key').hidden = !saved;
+  if (saved) setGeminiKeyStatus(`已在此瀏覽器設定 Gemini Key（${isGeminiApiKeyRemembered() ? '記住此裝置' : '僅此分頁工作階段'}）。Key 不會顯示在畫面，也不會同步到 Firebase。`);
+  else setGeminiKeyStatus('尚未設定個人 Key；生成時會使用網站提供的 Gemini 服務，並受用量限制。');
 }
 function showAuthScreen(message = dataService.isFirebaseConfigured
   ? '使用 Google 帳號登入，讓你的設定、字庫、複習進度與故事紀錄在各裝置保持同步。'
@@ -133,32 +147,41 @@ async function startStudy() {
   const newWords = fresh.map((item) => item.word), reviewWords = due.map((item) => item.word);
   if (!newWords.length && !reviewWords.length) { toast('今天的學習清單已完成'); return; }
   activeWords = [...fresh, ...due];
+  forgottenWordIds = new Set();
+  currentStudyRunId = null;
   navigate('study'); byId('review-actions').hidden = true;
   renderLoading(byId('study-feedback'), '正在準備單字卡與故事…');
   byId('study-content').replaceChildren();
   try {
     currentStudySet = await generateStudySet(newWords, reviewWords, { stylePrompt: settings.stylePrompt || DEFAULT_STYLE_PROMPT, onProgress: (message) => renderLoading(byId('study-feedback'), message) });
     renderStudySet(byId('study-content'), currentStudySet);
-    await dataService.saveStory(currentStudySet);
+    const savedStory = await dataService.saveStory(currentStudySet, activeWords);
+    currentStudyRunId = savedStory.studyRunId;
     stories = await dataService.getStories();
     byId('study-feedback').replaceChildren();
+    renderReviewOutcomes(byId('review-outcomes'), activeWords, forgottenWordIds);
     byId('review-actions').hidden = false;
   } catch (error) { renderError(byId('study-feedback'), error.message || '無法準備學習內容，請再試一次。'); }
 }
-async function finishReviews(forgot = false) {
-  const today = localDateKey();
-  const reviews = activeWords.map((item) => scheduleReview(item, forgot ? 'forgot' : 'remembered', today));
-  await dataService.saveReviews(reviews);
-  vocab = await dataService.getVocab();
-  byId('review-actions').hidden = true;
-  toast(forgot ? '已安排明天再次複習' : '太好了，今日複習已完成');
-  navigate('today');
+async function finishReviews() {
+  if (!currentStudyRunId) { toast('找不到本次學習紀錄，請重新開始今日學習。'); return; }
+  const button = byId('complete-review'); button.disabled = true;
+  try {
+    const result = await dataService.completeStudyRun(currentStudyRunId, [...forgottenWordIds]);
+    vocab = await dataService.getVocab();
+    byId('review-actions').hidden = true;
+    toast(result.alreadyCompleted ? '這次學習已完成，進度沒有重複更新' : '太好了，今日複習已完成');
+    navigate('today');
+  } catch (error) {
+    renderError(byId('study-feedback'), error.message || '更新複習進度失敗，請稍後重試。');
+  } finally { button.disabled = false; }
 }
-async function addWords(rows, deck) {
+async function addWords(rows, deck, source = '手動新增', parseIssues = { invalidCount: 0, duplicateCount: 0 }) {
+  rows.forEach((row) => { row.source = source; });
   const normalized = normalizeVocabRows(rows, deck);
-  if (!normalized.length) { byId('import-message').textContent = '找不到可匯入的單字，請確認檔案內容。'; return; }
+  if (!normalized.length) { byId('import-message').textContent = `找不到可匯入的單字；格式錯誤 ${parseIssues.invalidCount} 筆。請確認內容。`; return; }
   const result = await dataService.importVocab(normalized, deck);
-  byId('import-message').textContent = `匯入完成：新增 ${result.addedCount} 個，略過重複 ${result.skippedCount} 個。`;
+  byId('import-message').textContent = `匯入完成：新增 ${result.addedCount} 個，略過重複 ${result.skippedCount + parseIssues.duplicateCount} 個，格式錯誤 ${parseIssues.invalidCount} 筆。`;
   vocab = await dataService.getVocab(); refreshVocab(); refreshDashboard(); toast(`成功新增 ${result.addedCount} 個單字`);
 }
 function showRecentStory(index) {
@@ -194,15 +217,47 @@ function bindEvents() {
     byId('old-key-notice').hidden = true;
     toast('已清除舊版本機 Gemini API Key');
   });
+  byId('toggle-gemini-key').addEventListener('click', (event) => {
+    const input = byId('gemini-key-input');
+    input.type = input.type === 'password' ? 'text' : 'password';
+    event.currentTarget.textContent = input.type === 'password' ? '顯示' : '隱藏';
+  });
+  byId('test-save-gemini-key').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const key = byId('gemini-key-input').value.trim();
+    if (!key) { setGeminiKeyStatus('請先貼上你的 Gemini API Key。', true); return; }
+    button.disabled = true;
+    setGeminiKeyStatus('正在確認 Key 和 Gemini 模型連線…');
+    try {
+      await verifyGeminiApiKey(key, 'gemini-3.5-flash-lite');
+      saveGeminiApiKey(key, byId('remember-gemini-key').checked);
+      byId('gemini-key-input').value = '';
+      refreshGeminiKeyUI();
+      setGeminiKeyStatus('Key 測試成功並已儲存。之後生成文章會呼叫 Gemini，使用你的 Gemini 額度。');
+    } catch (error) {
+      setGeminiKeyStatus(error.message || 'Key 測試失敗，請確認 Key 和網路連線。', true);
+    } finally { button.disabled = false; }
+  });
+  byId('clear-gemini-key').addEventListener('click', () => {
+    clearGeminiApiKey();
+    byId('gemini-key-input').value = '';
+    refreshGeminiKeyUI();
+    toast('已清除此瀏覽器的 Gemini Key');
+  });
   document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.view)));
   document.querySelectorAll('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));
   byId('mobile-menu').addEventListener('click', () => document.querySelector('.sidebar').classList.toggle('is-open'));
   byId('start-study').addEventListener('click', startStudy);
-  byId('complete-review').addEventListener('click', () => finishReviews(false));
-  byId('forgot-words').addEventListener('click', () => finishReviews(true));
+  byId('complete-review').addEventListener('click', () => finishReviews());
+  byId('review-outcomes').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-forgot-word]'); if (!button) return;
+    const id = button.dataset.forgotWord;
+    if (forgottenWordIds.has(id)) forgottenWordIds.delete(id); else forgottenWordIds.add(id);
+    renderReviewOutcomes(byId('review-outcomes'), activeWords, forgottenWordIds);
+  });
   byId('quick-add-form').addEventListener('submit', async (event) => {
     event.preventDefault(); const form = new FormData(event.currentTarget);
-    const result = await dataService.addWord({ word: String(form.get('word')).trim(), chinese: String(form.get('chinese')).trim(), deck: 'TOEFL' });
+    const result = await dataService.addWord({ word: String(form.get('word')).trim(), chinese: String(form.get('chinese')).trim(), deck: 'TOEFL', source: '手動新增' });
     if (result.addedCount) { event.currentTarget.reset(); await syncData(); toast('已加入單字庫'); } else toast('這個單字已在字庫中');
   });
   byId('open-import').addEventListener('click', () => { byId('import-panel').hidden = false; byId('import-panel').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
@@ -213,11 +268,16 @@ function bindEvents() {
   }));
   byId('import-file-button').addEventListener('click', async () => {
     const file = byId('vocab-file').files[0]; if (!file) { byId('import-message').textContent = '請先選擇 CSV 或 TXT 檔案。'; return; }
-    try { await addWords(parseVocabText(await file.text(), byId('import-deck').value.trim() || 'TOEFL'), byId('import-deck').value.trim() || 'TOEFL'); }
+    try {
+      const parsed = parseVocabTextDetailed(await file.text(), byId('import-deck').value.trim() || 'TOEFL', file.name);
+      await addWords(parsed.rows, byId('import-deck').value.trim() || 'TOEFL', file.name, parsed);
+    }
     catch { byId('import-message').textContent = '讀取檔案失敗，請再試一次。'; }
   });
   byId('manual-import-panel').addEventListener('submit', async (event) => {
-    event.preventDefault(); await addWords(parseVocabText(byId('manual-words').value, byId('manual-deck').value.trim() || 'TOEFL'), byId('manual-deck').value.trim() || 'TOEFL');
+    event.preventDefault();
+    const parsed = parseVocabTextDetailed(byId('manual-words').value, byId('manual-deck').value.trim() || 'TOEFL', '手動輸入');
+    await addWords(parsed.rows, byId('manual-deck').value.trim() || 'TOEFL', '手動輸入', parsed);
   });
   byId('vocab-search').addEventListener('input', refreshVocab); byId('deck-filter').addEventListener('change', refreshVocab); byId('stage-filter').addEventListener('change', refreshVocab);
   byId('history-list').addEventListener('click', (event) => { const button = event.target.closest('[data-story-index]'); if (!button) return; const story = stories[Number(button.dataset.storyIndex)]; if (story) { const detail = byId('history-detail'); detail.hidden = false; renderStudySet(detail, story.studySet); detail.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });

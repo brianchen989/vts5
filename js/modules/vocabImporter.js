@@ -14,22 +14,33 @@ function splitCsvLine(line) {
   return cells;
 }
 
-export function parseVocabText(text, defaultDeck = 'TOEFL') {
+export function parseVocabTextDetailed(text, defaultDeck = 'TOEFL', source = '匯入') {
   const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const rows = [];
+  let invalidCount = 0;
+  let duplicateCount = 0;
+  const seen = new Set();
   for (const line of lines) {
     const cells = line.includes('\t') ? line.split('\t').map((cell) => cell.trim()) : splitCsvLine(line);
     const word = String(cells[0] || '').trim();
-    if (!word) continue;
     if (rows.length === 0 && /^(word|單字|vocabulary)$/i.test(word)) continue;
+    if (!word || ((line.match(/"/g) || []).length % 2 !== 0)) { invalidCount += 1; continue; }
+    const key = word.toLocaleLowerCase();
+    if (seen.has(key)) { duplicateCount += 1; continue; }
+    seen.add(key);
     rows.push({
       word,
       chinese: String(cells[1] || '').trim(),
       example: String(cells[2] || '').trim(),
       deck: String(cells[3] || defaultDeck).trim() || defaultDeck,
+      source,
     });
   }
-  return rows;
+  return { rows, invalidCount, duplicateCount };
+}
+
+export function parseVocabText(text, defaultDeck = 'TOEFL') {
+  return parseVocabTextDetailed(text, defaultDeck).rows;
 }
 
 export function normalizeVocabRows(rows, deck = 'TOEFL') {

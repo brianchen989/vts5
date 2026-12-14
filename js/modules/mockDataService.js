@@ -1,4 +1,5 @@
 /** Local mock adapter retained for offline previews. */
+import { localDateKey, scheduleReview } from './srsScheduler.js';
 const STORAGE_KEY = 'vocatale_mock_data_v1';
 const SESSION_KEY = 'vocatale_mock_signed_in';
 const DEFAULT_SETTINGS = Object.freeze({
@@ -21,6 +22,7 @@ const SEED = {
     { word: 'evidence', chinese: '證據', deck: 'TOEFL', stage: 5, lastReviewed: null, nextReviewDate: null, randomKey: 0.92 },
   ],
   stories: [],
+  studyRuns: {},
 };
 
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
@@ -114,13 +116,35 @@ export const dataService = Object.freeze({
     return true;
   },
   async getStories() { await delay(); return clone(state.stories); },
-  async saveStory(studySet) {
+  async saveStory(studySet, activeWords = []) {
     await delay();
-    const story = { id: `mock-${Date.now()}`, studySet: clone(studySet), createdAt: new Date().toISOString() };
+    const studyRunId = `mock-run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const story = {
+      id: `mock-${Date.now()}`, studySet: clone(studySet),
+      title: studySet.newWordsArticle?.title || studySet.reviewArticles?.[0]?.title || '單字學習故事',
+      targetWords: [...new Set([...(studySet.newWords || []), ...(studySet.reviewWords || [])])],
+      studyRunId, createdAt: new Date().toISOString(),
+    };
+    state.studyRuns[studyRunId] = { status: 'pending', words: clone(activeWords) };
     state.stories.unshift(story);
     state.stories = state.stories.slice(0, 10);
     persist();
     return clone(story);
+  },
+  async completeStudyRun(studyRunId, forgottenIds = []) {
+    await delay();
+    const run = state.studyRuns[studyRunId];
+    if (!run) throw new Error('找不到這次學習紀錄，請重新載入後再試。');
+    if (run.status === 'completed') return { alreadyCompleted: true, updatedCount: 0 };
+    const forgotten = new Set(forgottenIds);
+    const updates = new Map(run.words.map((word) => [word.word.toLocaleLowerCase(), scheduleReview(word, forgotten.has(encodeURIComponent(word.word.toLocaleLowerCase())) ? 'forgot' : 'remembered', localDateKey())]));
+    state.vocab = state.vocab.map((word) => {
+      const next = updates.get(word.word.toLocaleLowerCase());
+      return next ? { ...word, ...next } : word;
+    });
+    run.status = 'completed';
+    persist();
+    return { alreadyCompleted: false, updatedCount: updates.size };
   },
   generateStructured,
   async resetForDemo() { state = clone(SEED); persist(); },

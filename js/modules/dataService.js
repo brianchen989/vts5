@@ -1,5 +1,7 @@
 import { isFirebaseConfigured } from '../firebase-config.js';
 import { dataService as previewService } from './mockDataService.js';
+import { generateDefaultGeminiContent, generateGeminiContent } from './geminiService.js';
+import { getGeminiApiKey } from '../utils/storage.js';
 
 let cloudService = null;
 let cloudError = null;
@@ -12,6 +14,7 @@ async function activeService() {
 
 export const dataService = Object.freeze({
   isFirebaseConfigured,
+  isGeminiConfigured() { return true; },
   async initialize() {
     if (!isFirebaseConfigured) return null;
     try {
@@ -52,7 +55,13 @@ export const dataService = Object.freeze({
   async importVocab(...args) { return (await activeService()).importVocab(...args); },
   async addWord(...args) { return (await activeService()).addWord(...args); },
   async saveReviews(...args) { return (await activeService()).saveReviews(...args); },
+  async completeStudyRun(...args) { return (await activeService()).completeStudyRun(...args); },
   async getStories(...args) { return (await activeService()).getStories(...args); },
   async saveStory(...args) { return (await activeService()).saveStory(...args); },
-  generateStructured: (...args) => previewService.generateStructured(...args),
+  generateStructured: ({ model, prompt, responseSchema }) => {
+    const apiKey = getGeminiApiKey();
+    return apiKey
+      ? generateGeminiContent({ apiKey, model, prompt, responseSchema })
+      : generateDefaultGeminiContent({ model, prompt, responseSchema });
+  },
 });
