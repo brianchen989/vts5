@@ -6,6 +6,10 @@ const DEFAULT_SETTINGS = Object.freeze({
   drawMode: 'random',
   selectedTags: ['toefl-academic'],
   stylePrompt: '',
+  advancedStoryWorld: '',
+  advancedStoryCharacters: '',
+  storyContinuityEnabled: false,
+  storySeriesState: null,
 });
 const SEED = {
   user: { uid: 'demo-learner', email: '學習者（模擬帳號）', displayName: '學習者' },
@@ -29,7 +33,9 @@ function clone(value) { return JSON.parse(JSON.stringify(value)); }
 function readState() {
   try {
     const saved = globalThis.localStorage?.getItem(STORAGE_KEY);
-    return saved ? { ...clone(SEED), ...JSON.parse(saved) } : clone(SEED);
+    if (!saved) return clone(SEED);
+    const restored = JSON.parse(saved);
+    return { ...clone(SEED), ...restored, settings: { ...clone(SEED.settings), ...(restored.settings || {}) } };
   } catch { return clone(SEED); }
 }
 let state = readState();
@@ -93,6 +99,7 @@ export const dataService = Object.freeze({
         word,
         chinese: String(row.chinese || '').trim(),
         example: String(row.example || '').trim(),
+        source: String(row.source || '匯入').trim().slice(0, 120),
         deck: String(row.deck || deck || 'TOEFL').trim(),
         stage: 0,
         lastReviewed: null,
@@ -126,6 +133,7 @@ export const dataService = Object.freeze({
       studyRunId, createdAt: new Date().toISOString(),
     };
     state.studyRuns[studyRunId] = { status: 'pending', words: clone(activeWords) };
+    if (studySet.seriesState) state.settings.storySeriesState = clone(studySet.seriesState);
     state.stories.unshift(story);
     state.stories = state.stories.slice(0, 10);
     persist();

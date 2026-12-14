@@ -233,7 +233,21 @@ export function findMissingWords(content, targetWords) {
  * 建立新單字（單字卡 + 文章）的 Gemini JSON Schema。
  * @returns {object}
  */
-function buildNewWordsResponseSchema() {
+function buildSeriesUpdateSchema() {
+  return {
+    type: 'OBJECT',
+    properties: {
+      title: { type: 'STRING' },
+      world: { type: 'STRING' },
+      characters: { type: 'STRING' },
+      summary: { type: 'STRING' },
+      openThreads: { type: 'ARRAY', items: { type: 'STRING' } },
+    },
+    required: ['title', 'world', 'characters', 'summary', 'openThreads'],
+  };
+}
+
+function buildNewWordsResponseSchema(withSeries = false) {
   return {
     type: 'OBJECT',
     properties: {
@@ -258,8 +272,9 @@ function buildNewWordsResponseSchema() {
         },
         required: ['title', 'content'],
       },
+      ...(withSeries ? { seriesUpdate: buildSeriesUpdateSchema() } : {}),
     },
-    required: ['newWordCards', 'newWordsArticle'],
+    required: ['newWordCards', 'newWordsArticle', ...(withSeries ? ['seriesUpdate'] : [])],
   };
 }
 
@@ -267,14 +282,15 @@ function buildNewWordsResponseSchema() {
  * 建立複習文章的 Gemini JSON Schema。
  * @returns {object}
  */
-function buildReviewArticleResponseSchema() {
+function buildReviewArticleResponseSchema(withSeries = false) {
   return {
     type: 'OBJECT',
     properties: {
       title: { type: 'STRING' },
       content: { type: 'STRING' },
+      ...(withSeries ? { seriesUpdate: buildSeriesUpdateSchema() } : {}),
     },
-    required: ['title', 'content'],
+    required: ['title', 'content', ...(withSeries ? ['seriesUpdate'] : [])],
   };
 }
 
@@ -284,7 +300,44 @@ function buildReviewArticleResponseSchema() {
  * @param {string} stylePrompt
  * @returns {string}
  */
-function buildNewWordsPrompt(newWords, stylePrompt) {
+function seriesPromptContext(seriesState, chapter, advancedSettings = {}) {
+  const customWorld = String(advancedSettings.world || '').trim().slice(0, 1000);
+  const customCharacters = String(advancedSettings.characters || '').trim().slice(0, 1500);
+  if (!seriesState) {
+    return [
+      `【系列設定】這是全新系列的第 ${chapter} 章。請建立容易延續的系列標題、固定世界背景與主要角色。`,
+      ...(customWorld ? [`使用者指定的世界觀（請遵守）：${customWorld}`] : []),
+      ...(customCharacters ? [`使用者指定的主要角色（請遵守）：${customCharacters}`] : []),
+      '請在 seriesUpdate 回傳 title、world、characters、summary（本章結束後的劇情摘要）、openThreads（後續可接續的伏筆陣列）。',
+      '章末留下可延續的事件或問題，不要把主線全部結束。',
+    ].join('\n');
+  }
+  return [
+    `【系列設定】《${seriesState.title}》第 ${chapter} 章，請直接接續前情。`,
+    `固定世界背景：${customWorld || seriesState.world}`,
+    `固定角色：${customCharacters || seriesState.characters}`,
+    `前情摘要：${seriesState.summary}`,
+    `尚未解決的伏筆：${(seriesState.openThreads || []).join('；') || '無'}`,
+    '不得重設世界、角色或已發生的情節；請讓本章成為前一章的自然下一段，並在章末推進或回收伏筆。',
+    ...(customWorld || customCharacters ? ['若本次使用者提供世界觀或角色補充，請優先採用並將其視為目前系列的設定。'] : []),
+    '請在 seriesUpdate 回傳 title、world、characters、summary（本章結束後的劇情摘要）、openThreads（後續可接續的伏筆陣列）。',
+  ].join('\n');
+}
+
+function advancedStoryPrompt(advancedSettings = {}) {
+  const world = String(advancedSettings.world || '').trim().slice(0, 1000);
+  const characters = String(advancedSettings.characters || '').trim().slice(0, 1500);
+  if (!world && !characters) return [];
+  return [
+    '',
+    '【選填進階故事設定】',
+    ...(world ? [`世界觀（請遵守）：${world}`] : []),
+    ...(characters ? [`主要角色設定（請遵守）：${characters}`] : []),
+    '依照上述設定撰寫故事；沒有指定的細節可自行發揮。',
+  ];
+}
+
+function buildNewWordsPrompt(newWords, stylePrompt, seriesState, chapter, advancedSettings) {
   const wordListText = newWords.map((word, index) => `${index + 1}. ${word}`).join('\n');
 
   return [
@@ -309,6 +362,8 @@ function buildNewWordsPrompt(newWords, stylePrompt) {
     '',
     '【文章風格與題材指示】',
     stylePrompt,
+    ...(chapter ? ['', seriesPromptContext(seriesState, chapter, advancedSettings)] : []),
+    ...(!chapter ? advancedStoryPrompt(advancedSettings) : []),
   ].join('\n');
 }
 
@@ -320,7 +375,7 @@ function buildNewWordsPrompt(newWords, stylePrompt) {
  * @param {number} totalBatches
  * @returns {string}
  */
-function buildReviewArticlePrompt(batchWords, stylePrompt, batchIndex, totalBatches) {
+function buildReviewArticlePrompt(batchWords, stylePrompt, batchIndex, totalBatches, seriesState, chapter, advancedSettings) {
   const wordListText = batchWords.map((word, index) => `${index + 1}. ${word}`).join('\n');
 
   return [
@@ -338,7 +393,27 @@ function buildReviewArticlePrompt(batchWords, stylePrompt, batchIndex, totalBatc
     '',
     '【文章風格與題材指示】',
     stylePrompt,
+    ...(chapter ? ['', seriesPromptContext(seriesState, chapter, advancedSettings)] : []),
+    ...(!chapter ? advancedStoryPrompt(advancedSettings) : []),
   ].join('\n');
+}
+
+function makeSeriesId() {
+  return globalThis.crypto?.randomUUID?.() || `series-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function normalizeSeriesUpdate(raw, previous, articleTitle, content, chapter, advancedSettings = {}) {
+  const list = Array.isArray(raw?.openThreads) ? raw.openThreads : previous?.openThreads || [];
+  const text = (value, fallback, maxLength) => String(value || '').trim().slice(0, maxLength) || fallback;
+  return {
+    id: previous?.id || makeSeriesId(),
+    title: text(previous?.title || raw?.title || articleTitle, '未命名系列', 120),
+    world: text(advancedSettings.world || previous?.world || raw?.world, '故事中的世界', 1000),
+    characters: text(advancedSettings.characters || previous?.characters || raw?.characters, '故事主要角色', 1500),
+    summary: text(raw?.summary || `${articleTitle}：${content}`, '本章已完成，下一章將接續目前情節。', 1200),
+    openThreads: list.map((item) => String(item).trim().slice(0, 180)).filter(Boolean).slice(0, 5),
+    chapterCount: chapter,
+  };
 }
 
 /**
@@ -439,6 +514,10 @@ async function generateStructuredContent({
  * @param {string[]|string} [reviewWords=[]] 0 到多個複習單字（每 6 字自動分批）
  * @param {object} [options={}] 額外設定
  * @param {string} [options.stylePrompt] 自訂文章風格 Prompt
+ * @param {boolean} [options.storyContinuityEnabled] 是否延續同一故事系列
+ * @param {object|null} [options.storySeriesState] 目前保存的系列狀態
+ * @param {string} [options.advancedStoryWorld] 選填的世界觀指示
+ * @param {string} [options.advancedStoryCharacters] 選填的主要角色指示
  * @param {string} [options.model] 指定 Gemini 模型名稱（預設使用 DEFAULT_MODEL）
  * @param {(message: string) => void} [options.onProgress] 進度回呼函式
  * @returns {Promise<{
@@ -484,9 +563,30 @@ export async function generateStudySet(newWords = [], reviewWords = [], options 
       : DEFAULT_STYLE_PROMPT;
 
   const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+  const continuityEnabled = options.storyContinuityEnabled === true;
+  const advancedSettings = {
+    world: String(options.advancedStoryWorld || '').trim().slice(0, 1000),
+    characters: String(options.advancedStoryCharacters || '').trim().slice(0, 1500),
+  };
+  const seriesId = continuityEnabled
+    ? (options.storySeriesState?.id || makeSeriesId())
+    : null;
+  let seriesState = continuityEnabled && options.storySeriesState
+    ? { ...options.storySeriesState, id: seriesId }
+    : null;
+  let seriesChapter = Number.isInteger(seriesState?.chapterCount) && seriesState.chapterCount >= 0
+    ? seriesState.chapterCount
+    : 0;
 
   let newWordCards = [];
   let newWordsArticle = null;
+  const attachSeries = (article, update, previousState) => {
+    if (!continuityEnabled) return;
+    seriesChapter += 1;
+    seriesState = normalizeSeriesUpdate(update, previousState, article.title, article.content, seriesChapter, advancedSettings);
+    seriesState.id = seriesId;
+    article.seriesChapter = seriesChapter;
+  };
 
   // 1. 若有新單字（1～5 個），生成新單字卡與新單字文章；若為 0 個則跳過
   if (cleanedNewWords.length > 0) {
@@ -494,8 +594,8 @@ export async function generateStudySet(newWords = [], reviewWords = [], options 
 
     const newWordsResult = await generateStructuredContent({
       model: effectiveModel,
-      prompt: buildNewWordsPrompt(cleanedNewWords, effectiveStylePrompt),
-      responseSchema: buildNewWordsResponseSchema(),
+      prompt: buildNewWordsPrompt(cleanedNewWords, effectiveStylePrompt, seriesState, continuityEnabled ? seriesChapter + 1 : null, advancedSettings),
+      responseSchema: buildNewWordsResponseSchema(continuityEnabled),
     });
 
     const rawCards = Array.isArray(newWordsResult?.newWordCards)
@@ -525,6 +625,7 @@ export async function generateStudySet(newWords = [], reviewWords = [], options 
       targetWords: cleanedNewWords,
       missingWords: findMissingWords(articleContent, cleanedNewWords),
     };
+    if (continuityEnabled) attachSeries(newWordsArticle, newWordsResult?.seriesUpdate, seriesState);
   }
 
   // 2. 若有複習單字，每 6 個字分批生成複習文章
@@ -545,9 +646,12 @@ export async function generateStudySet(newWords = [], reviewWords = [], options 
         batchWords,
         effectiveStylePrompt,
         batchIndex,
-        reviewBatches.length
+        reviewBatches.length,
+        seriesState,
+        continuityEnabled ? seriesChapter + 1 : null,
+        advancedSettings
       ),
-      responseSchema: buildReviewArticleResponseSchema(),
+      responseSchema: buildReviewArticleResponseSchema(continuityEnabled),
     });
 
     const title =
@@ -557,13 +661,15 @@ export async function generateStudySet(newWords = [], reviewWords = [], options 
 
     const content = typeof reviewResult?.content === 'string' ? reviewResult.content.trim() : '';
 
-    reviewArticles.push({
+    const article = {
       batchIndex,
       title,
       content,
       targetWords: batchWords,
       missingWords: findMissingWords(content, batchWords),
-    });
+    };
+    if (continuityEnabled) attachSeries(article, reviewResult?.seriesUpdate, seriesState);
+    reviewArticles.push(article);
   }
 
   return {
@@ -575,5 +681,6 @@ export async function generateStudySet(newWords = [], reviewWords = [], options 
     newWordCards,
     newWordsArticle,
     reviewArticles,
+    ...(continuityEnabled ? { seriesId, seriesTitle: seriesState?.title || '未命名系列', seriesState } : {}),
   };
 }

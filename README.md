@@ -18,6 +18,12 @@ Open **偏好設定 → Gemini API Key**, paste a key created in Google AI Studi
 
 The personal key is stored only in this browser: by default for the current browser session, or in this device's local browser storage if **記住在這台裝置** is selected. It is never sent to Firebase or synchronized to other devices. Browser storage is not a secure vault, and a browser-side key can be inspected by scripts running on the page. Personal-key requests go directly from the browser to Google Gemini. Requests using the site's default service send the prompt through the Cloudflare Worker to Google Gemini; the secret itself stays in Cloudflare. The default model is `gemini-3.5-flash-lite`; requests have a 30-second timeout.
 
+In **我的單字庫**, choose **AI 新增 5 個單字** to generate five TOEFL vocabulary entries with Traditional Chinese meanings and examples. Existing words are skipped. The feature uses the saved personal key if present; otherwise it uses the site's rate-limited Worker. The page warns when it is using the shared key and links to settings so a learner can enter a personal key if the shared quota is busy.
+
+In **偏好設定 → 故事連載**, enable **所有故事接續同一個系列** to continue the new-word story and each review batch as sequential chapters. The app saves the series title, fixed setting and characters, a short plot summary, open story threads, and chapter count in the learner's settings. Turning continuity off pauses the series without deleting it; turn it on again to continue. Choose **開始新系列** to clear the saved series state so the next generated story starts at chapter 1. Existing archived stories remain unchanged. Publish the updated `firestore.rules` after deploying this feature so Firestore accepts the new preference and chapter metadata.
+
+Expand **進階故事設定（選填）** in preferences to supply a story world and/or main-character descriptions. These optional notes guide both standalone stories and serialized chapters. In an active series, custom world or character notes take precedence for future chapters.
+
 ### Cloudflare Worker setup and limits
 
 The Worker source is in [`cloudflare-worker/worker.js`](cloudflare-worker/worker.js), with rate-limit bindings in [`cloudflare-worker/wrangler.toml`](cloudflare-worker/wrangler.toml). The limits are 20 requests per client IP per minute and 120 requests per Cloudflare edge location per minute, with a 24,000-character request-body cap, an 18,000-character prompt cap, and 2,048 output tokens. Cloudflare rate-limit counters are per edge location and can exceed the threshold; these limits are not a strict daily spending cap.
@@ -55,7 +61,7 @@ Open `http://localhost:4173`. With Firebase configured, Google sign-in uses the 
 ## Data model
 
 - `users/{uid}`: profile fields copied from Firebase Authentication.
-- `users/{uid}/settings/preferences`: learning preferences and `updatedAt`.
+- `users/{uid}/settings/preferences`: learning preferences, optional story-series continuity state, and `updatedAt`.
 - `users/{uid}/vocab/{encoded-word}`: word details and spaced-repetition progress.
 - `users/{uid}/stories/{story-id}`: generated learning stories, newest 10 shown.
 - `users/{uid}/studyRuns/{run-id}`: pending/completed run state and idempotent SRS completion outcome.

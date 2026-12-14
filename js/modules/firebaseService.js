@@ -11,7 +11,7 @@ const [{ initializeApp }, authSdk, storeSdk] = await Promise.all([
 const app = initializeApp(firebaseConfig);
 const auth = authSdk.getAuth(app);
 const db = storeSdk.getFirestore(app);
-const DEFAULT_SETTINGS = Object.freeze({ drawMode: 'random', selectedTags: ['toefl-academic'], stylePrompt: '' });
+const DEFAULT_SETTINGS = Object.freeze({ drawMode: 'random', selectedTags: ['toefl-academic'], stylePrompt: '', advancedStoryWorld: '', advancedStoryCharacters: '', storyContinuityEnabled: false, storySeriesState: null });
 const userRef = (uid) => storeSdk.doc(db, 'users', uid);
 const settingsRef = (uid) => storeSdk.doc(db, 'users', uid, 'settings', 'preferences');
 const vocabRef = (uid) => storeSdk.collection(db, 'users', uid, 'vocab');
@@ -141,6 +141,13 @@ export const firebaseService = Object.freeze({
     };
     const batch = storeSdk.writeBatch(db);
     batch.set(storyRef, story);
+    if (studySet.seriesState) {
+      const preferencesRef = settingsRef(uid);
+      const preferencesSnapshot = await storeSdk.getDoc(preferencesRef);
+      const preferences = { ...copy(DEFAULT_SETTINGS), ...(preferencesSnapshot.data() || {}), storySeriesState: copy(studySet.seriesState) };
+      delete preferences.updatedAt;
+      batch.set(preferencesRef, { ...preferences, updatedAt: storeSdk.serverTimestamp() });
+    }
     batch.set(runRef, {
       storyId: storyRef.id,
       status: 'pending',

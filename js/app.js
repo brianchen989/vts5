@@ -6,6 +6,7 @@ import { parseVocabTextDetailed, normalizeVocabRows } from './modules/vocabImpor
 import { renderTodayList, renderVocabTable, renderStudySet, renderStories, renderReviewOutcomes, renderLoading, renderError, renderStatusMessage } from './ui/renderer.js';
 import { getApiKey, clearApiKey, getGeminiApiKey, isGeminiApiKeyRemembered, saveGeminiApiKey, clearGeminiApiKey, getStylePrompt, clearStylePrompt } from './utils/storage.js';
 import { verifyGeminiApiKey } from './modules/geminiService.js';
+import { generateAiWords } from './modules/aiWordGenerator.js';
 
 const titles = { today: '今日學習', vocab: '我的單字庫', study: '今日學習內容', history: '故事紀錄', settings: '偏好設定' };
 let user, settings, vocab = [], stories = [], currentStudySet, currentStudyRunId, activeWords = [], forgottenWordIds = new Set(), toastTimer;
@@ -44,7 +45,8 @@ function refreshDashboard() {
   byId('recent-stories').innerHTML = stories.slice(0, 3).map((story, index) => {
     const set = story.studySet || {};
     const title = set.newWordsArticle?.title || set.reviewArticles?.[0]?.title || set.newWords?.join(', ') || '單字學習故事';
-    return `<button class="recent-story" data-recent-index="${index}"><strong>${escapeHtml(title)}</strong><small>${escapeHtml([...(set.newWords || []), ...(set.reviewWords || [])].join('、'))}</small></button>`;
+    const series = set.seriesId ? `《${set.seriesTitle || '故事系列'}》· 第 ${set.seriesState?.chapterCount || ''} 章 · ` : '';
+    return `<button class="recent-story" data-recent-index="${index}"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(series)}${escapeHtml([...(set.newWords || []), ...(set.reviewWords || [])].join('、'))}</small></button>`;
   }).join('') || '<div class="empty-state"><span>完成一次學習，故事就會收藏在這裡。</span></div>';
 }
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]); }
@@ -69,6 +71,14 @@ function updateStyles() {
   byId('style-options').innerHTML = STYLE_PRESETS.map((preset) => `<button class="style-option ${chosen.has(preset.id) ? 'is-active' : ''}" data-style="${preset.id}" aria-pressed="${chosen.has(preset.id)}">${escapeHtml(preset.label)}</button>`).join('');
   document.querySelectorAll('[data-draw-mode]').forEach((button) => button.classList.toggle('is-active', button.dataset.drawMode === settings.drawMode));
   byId('style-prompt').value = settings.stylePrompt || '';
+  byId('advanced-story-world').value = settings.advancedStoryWorld || '';
+  byId('advanced-story-characters').value = settings.advancedStoryCharacters || '';
+  byId('story-continuity').checked = settings.storyContinuityEnabled === true;
+  const series = settings.storySeriesState;
+  byId('series-status').textContent = series
+    ? `目前系列：《${series.title}》· 已完成 ${series.chapterCount || 0} 章。${settings.storyContinuityEnabled ? '下一篇會接續前情。' : '目前已關閉連載；重新開啟即可接續。'}`
+    : settings.storyContinuityEnabled ? '尚未建立系列；下一篇故事會成為第 1 章。' : '目前尚未建立系列。';
+  byId('new-story-series').hidden = !series;
 }
 async function saveSettings(patch) {
   settings = await dataService.saveSettings(patch);
@@ -95,12 +105,20 @@ function setGeminiKeyStatus(message, error = false) {
   status.textContent = message;
   status.classList.toggle('error', error);
 }
+function refreshAiKeyNotice() {
+  const hasPersonalKey = Boolean(getGeminiApiKey());
+  byId('ai-key-notice-text').textContent = hasPersonalKey
+    ? '目前使用你在此瀏覽器設定的個人 API Key。'
+    : '目前使用網站預設 API Key；尖峰時可能因共享額度已滿而無法生成。';
+  byId('ai-key-settings-link').hidden = hasPersonalKey;
+}
 function refreshGeminiKeyUI() {
   const saved = Boolean(getGeminiApiKey());
   byId('remember-gemini-key').checked = isGeminiApiKeyRemembered();
   byId('clear-gemini-key').hidden = !saved;
   if (saved) setGeminiKeyStatus(`已在此瀏覽器設定 Gemini Key（${isGeminiApiKeyRemembered() ? '記住此裝置' : '僅此分頁工作階段'}）。Key 不會顯示在畫面，也不會同步到 Firebase。`);
   else setGeminiKeyStatus('尚未設定個人 Key；生成時會使用網站提供的 Gemini 服務，並受用量限制。');
+  refreshAiKeyNotice();
 }
 function showAuthScreen(message = dataService.isFirebaseConfigured
   ? '使用 Google 帳號登入，讓你的設定、字庫、複習進度與故事紀錄在各裝置保持同步。'
@@ -131,6 +149,7 @@ async function openWorkspace(me) {
   stories = [];
   byId('auth-screen').hidden = true;
   byId('app-shell').hidden = false;
+  refreshAiKeyNotice();
   setUserUI(); updateStyles(); refreshDashboard();
   try {
     try { await migrateLegacyStyle(); }
@@ -153,9 +172,20 @@ async function startStudy() {
   renderLoading(byId('study-feedback'), '正在準備單字卡與故事…');
   byId('study-content').replaceChildren();
   try {
-    currentStudySet = await generateStudySet(newWords, reviewWords, { stylePrompt: settings.stylePrompt || DEFAULT_STYLE_PROMPT, onProgress: (message) => renderLoading(byId('study-feedback'), message) });
+    currentStudySet = await generateStudySet(newWords, reviewWords, {
+      stylePrompt: settings.stylePrompt || DEFAULT_STYLE_PROMPT,
+      storyContinuityEnabled: settings.storyContinuityEnabled === true,
+      storySeriesState: settings.storySeriesState || null,
+      advancedStoryWorld: settings.advancedStoryWorld || '',
+      advancedStoryCharacters: settings.advancedStoryCharacters || '',
+      onProgress: (message) => renderLoading(byId('study-feedback'), message),
+    });
     renderStudySet(byId('study-content'), currentStudySet);
     const savedStory = await dataService.saveStory(currentStudySet, activeWords);
+    if (currentStudySet.seriesState) {
+      settings = { ...settings, storySeriesState: currentStudySet.seriesState };
+      updateStyles();
+    }
     currentStudyRunId = savedStory.studyRunId;
     stories = await dataService.getStories();
     byId('study-feedback').replaceChildren();
@@ -183,6 +213,36 @@ async function addWords(rows, deck, source = '手動新增', parseIssues = { inv
   const result = await dataService.importVocab(normalized, deck);
   byId('import-message').textContent = `匯入完成：新增 ${result.addedCount} 個，略過重複 ${result.skippedCount + parseIssues.duplicateCount} 個，格式錯誤 ${parseIssues.invalidCount} 筆。`;
   vocab = await dataService.getVocab(); refreshVocab(); refreshDashboard(); toast(`成功新增 ${result.addedCount} 個單字`);
+}
+async function addAiWords() {
+  const button = byId('generate-ai-words');
+  const status = byId('ai-word-status');
+  button.disabled = true;
+  button.textContent = '✦ 正在生成…';
+  status.classList.remove('error');
+  status.textContent = 'AI 正在挑選 TOEFL 單字並撰寫中文解釋…';
+  try {
+    const suggestions = await generateAiWords(vocab, 5);
+    if (!suggestions.length) {
+      status.textContent = '這次推薦的單字都已在字庫中，請再按一次取得不同單字。';
+      return;
+    }
+    const result = await dataService.importVocab(suggestions, 'TOEFL');
+    await syncData();
+    refreshVocab();
+    const added = result.addedCount;
+    const message = added === 5
+      ? '已新增 5 個 TOEFL 單字。'
+      : `已新增 ${added} 個單字；其餘候選字已存在字庫。`;
+    status.textContent = message;
+    toast(message);
+  } catch (error) {
+    status.classList.add('error');
+    status.textContent = error.message || 'AI 單字生成失敗，請稍後再試。';
+  } finally {
+    button.disabled = false;
+    button.textContent = '✦ AI 新增 5 個單字';
+  }
 }
 function showRecentStory(index) {
   const story = stories[index]; if (!story) return;
@@ -244,10 +304,12 @@ function bindEvents() {
     refreshGeminiKeyUI();
     toast('已清除此瀏覽器的 Gemini Key');
   });
+  byId('ai-key-settings-link').addEventListener('click', () => navigate('settings'));
   document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.view)));
   document.querySelectorAll('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));
   byId('mobile-menu').addEventListener('click', () => document.querySelector('.sidebar').classList.toggle('is-open'));
   byId('start-study').addEventListener('click', startStudy);
+  byId('generate-ai-words').addEventListener('click', addAiWords);
   byId('complete-review').addEventListener('click', () => finishReviews());
   byId('review-outcomes').addEventListener('click', (event) => {
     const button = event.target.closest('[data-forgot-word]'); if (!button) return;
@@ -290,9 +352,29 @@ function bindEvents() {
     await saveSettings({ selectedTags: [...selected], stylePrompt: prompt });
   });
   document.querySelectorAll('[data-draw-mode]').forEach((button) => button.addEventListener('click', () => saveSettings({ drawMode: button.dataset.drawMode })));
+  byId('story-continuity').addEventListener('change', async (event) => {
+    const enabled = event.currentTarget.checked;
+    await saveSettings({ storyContinuityEnabled: enabled });
+    toast(enabled ? '已開啟故事連載' : '已關閉連載；系列進度已保留');
+  });
+  byId('new-story-series').addEventListener('click', async () => {
+    await saveSettings({ storySeriesState: null });
+    toast('已清除目前系列；下一篇將開始新系列');
+  });
   let promptTimer;
   byId('style-prompt').addEventListener('input', () => { clearTimeout(promptTimer); byId('settings-status').textContent = '正在儲存…'; promptTimer = setTimeout(() => saveSettings({ stylePrompt: byId('style-prompt').value }), 450); });
-  byId('reset-settings').addEventListener('click', async () => { await saveSettings({ drawMode: 'random', selectedTags: ['toefl-academic'], stylePrompt: DEFAULT_STYLE_PROMPT }); toast('已恢復預設設定'); });
+  let advancedStoryTimer;
+  const saveAdvancedStorySettings = () => {
+    clearTimeout(advancedStoryTimer);
+    byId('settings-status').textContent = '正在儲存…';
+    advancedStoryTimer = setTimeout(() => saveSettings({
+      advancedStoryWorld: byId('advanced-story-world').value.trim(),
+      advancedStoryCharacters: byId('advanced-story-characters').value.trim(),
+    }), 450);
+  };
+  byId('advanced-story-world').addEventListener('input', saveAdvancedStorySettings);
+  byId('advanced-story-characters').addEventListener('input', saveAdvancedStorySettings);
+  byId('reset-settings').addEventListener('click', async () => { await saveSettings({ drawMode: 'random', selectedTags: ['toefl-academic'], stylePrompt: DEFAULT_STYLE_PROMPT, advancedStoryWorld: '', advancedStoryCharacters: '', storyContinuityEnabled: false }); toast('已恢復預設設定'); });
   byId('sign-out').addEventListener('click', async () => {
     await dataService.signOut();
     byId('app-shell').hidden = true;

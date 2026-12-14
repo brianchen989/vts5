@@ -6,14 +6,31 @@ service cloud.firestore {
     }
 
     function validSettings(data) {
-      return data.keys().hasOnly(['drawMode', 'selectedTags', 'stylePrompt', 'updatedAt'])
-        && data.keys().hasAll(['drawMode', 'selectedTags', 'stylePrompt', 'updatedAt'])
+      return data.keys().hasOnly(['drawMode', 'selectedTags', 'stylePrompt', 'advancedStoryWorld', 'advancedStoryCharacters', 'storyContinuityEnabled', 'storySeriesState', 'updatedAt'])
+        && data.keys().hasAll(['drawMode', 'selectedTags', 'stylePrompt', 'advancedStoryWorld', 'advancedStoryCharacters', 'storyContinuityEnabled', 'storySeriesState', 'updatedAt'])
         && data.drawMode in ['random', 'alphabetical']
         && data.selectedTags is list
         && data.selectedTags.size() <= 3
         && data.selectedTags.hasOnly(['toefl-academic', 'mystery', 'scifi', 'campus-life'])
         && data.stylePrompt is string && data.stylePrompt.size() <= 3000
+        && data.advancedStoryWorld is string && data.advancedStoryWorld.size() <= 1000
+        && data.advancedStoryCharacters is string && data.advancedStoryCharacters.size() <= 1500
+        && data.storyContinuityEnabled is bool
+        && validSeriesState(data.storySeriesState)
         && data.updatedAt is timestamp;
+    }
+
+    function validSeriesState(value) {
+      return value == null || (value is map
+        && value.keys().hasOnly(['id', 'title', 'world', 'characters', 'summary', 'openThreads', 'chapterCount'])
+        && value.keys().hasAll(['id', 'title', 'world', 'characters', 'summary', 'openThreads', 'chapterCount'])
+        && value.id is string && value.id.size() > 0 && value.id.size() <= 150
+        && value.title is string && value.title.size() > 0 && value.title.size() <= 120
+        && value.world is string && value.world.size() <= 1000
+        && value.characters is string && value.characters.size() <= 1500
+        && value.summary is string && value.summary.size() <= 1200
+        && value.openThreads is list && value.openThreads.size() <= 5
+        && value.chapterCount is int && value.chapterCount >= 1 && value.chapterCount <= 100000);
     }
 
     function validUser(data) {
@@ -45,19 +62,23 @@ service cloud.firestore {
 
     function validArticle(article) {
       return article == null || (article is map
-        && article.keys().hasOnly(['title', 'content', 'targetWords', 'missingWords'])
+        && article.keys().hasOnly(['title', 'content', 'targetWords', 'missingWords', 'seriesChapter'])
         && article.keys().hasAll(['title', 'content', 'targetWords', 'missingWords'])
         && article.title is string && article.title.size() <= 300
         && article.content is string && article.content.size() <= 100000
         && article.targetWords is list && article.targetWords.size() <= 100
-        && article.missingWords is list && article.missingWords.size() <= 100);
+        && article.missingWords is list && article.missingWords.size() <= 100
+        && (!('seriesChapter' in article) || (article.seriesChapter is int && article.seriesChapter >= 1 && article.seriesChapter <= 100000)));
     }
 
     function validStudySet(data) {
       return data is map
-        && data.keys().hasOnly(['model', 'stylePromptUsed', 'newWords', 'reviewWords', 'newWordCards', 'newWordsArticle', 'reviewArticles', 'generationSource'])
+        && data.keys().hasOnly(['model', 'stylePromptUsed', 'newWords', 'reviewWords', 'newWordCards', 'newWordsArticle', 'reviewArticles', 'generationSource', 'seriesId', 'seriesTitle', 'seriesState'])
         && data.keys().hasAll(['model', 'stylePromptUsed', 'newWords', 'reviewWords', 'newWordCards', 'newWordsArticle', 'reviewArticles'])
         && (!('generationSource' in data) || data.generationSource in ['mock', 'gemini'])
+        && (!('seriesId' in data) || (data.seriesId is string && data.seriesId.size() > 0 && data.seriesId.size() <= 150))
+        && (!('seriesTitle' in data) || (data.seriesTitle is string && data.seriesTitle.size() > 0 && data.seriesTitle.size() <= 120))
+        && (!('seriesState' in data) || validSeriesState(data.seriesState))
         && data.model is string && data.model.size() <= 100
         && data.stylePromptUsed is string && data.stylePromptUsed.size() <= 3000
         && data.newWords is list && data.newWords.size() <= 5

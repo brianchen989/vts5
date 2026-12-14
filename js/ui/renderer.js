@@ -45,9 +45,14 @@ export function renderStudySet(container, studySet) {
   if (!container || !studySet) return;
   const sections = [];
   const generationLabel = studySet.generationSource === 'gemini' ? 'Gemini 生成' : '模擬內容';
+  if (studySet.seriesId) {
+    const chapters = [studySet.newWordsArticle, ...(studySet.reviewArticles || [])].filter((article) => article?.seriesChapter).map((article) => article.seriesChapter);
+    const chapterLabel = chapters.length ? `本次第 ${chapters[0]}${chapters.length > 1 ? `–${chapters[chapters.length - 1]}` : ''} 章` : '';
+    sections.push(`<section class="series-banner"><span>連載故事</span><strong>${escapeHtml(studySet.seriesTitle || '故事系列')}</strong><small>${chapterLabel}</small></section>`);
+  }
   if (studySet.newWordCards?.length) sections.push(`<section class="result-section"><div class="result-section__header"><h2>新單字學習卡</h2><span class="count-chip">${studySet.newWordCards.length} 張</span></div><div class="vocab-grid">${studySet.newWordCards.map((card, i) => `<article class="vocab-card"><div class="vocab-card__header"><span class="vocab-card__index">#${i + 1}</span><h3 class="vocab-card__word">${escapeHtml(card.word)}</h3></div><p class="vocab-card__chinese">${escapeHtml(card.chinese)}</p><div class="vocab-card__block"><span class="vocab-card__label">記憶聯想</span><p class="vocab-card__text">${escapeHtml(card.mnemonic)}</p></div><div class="vocab-card__block"><span class="vocab-card__label">托福例句</span><p class="vocab-card__example">${escapeHtml(card.example)}</p></div></article>`).join('')}</div></section>`);
-  if (studySet.newWordsArticle) sections.push(`<section class="result-section"><div class="result-section__header"><h2>新單字閱讀故事</h2><span class="count-chip">${generationLabel}</span></div>${renderArticle({ badgeText: '新單字故事', ...studySet.newWordsArticle })}</section>`);
-  if (studySet.reviewArticles?.length) sections.push(`<section class="result-section"><div class="result-section__header"><h2>複習閱讀故事</h2><span class="count-chip">${studySet.reviewArticles.length} 批 · ${generationLabel}</span></div>${studySet.reviewArticles.map((article) => renderArticle({ badgeText: `複習第 ${article.batchIndex} 批`, ...article })).join('')}</section>`);
+  if (studySet.newWordsArticle) sections.push(`<section class="result-section"><div class="result-section__header"><h2>新單字閱讀故事</h2><span class="count-chip">${generationLabel}</span></div>${renderArticle({ badgeText: studySet.newWordsArticle.seriesChapter ? `第 ${studySet.newWordsArticle.seriesChapter} 章` : '新單字故事', ...studySet.newWordsArticle })}</section>`);
+  if (studySet.reviewArticles?.length) sections.push(`<section class="result-section"><div class="result-section__header"><h2>複習閱讀故事</h2><span class="count-chip">${studySet.reviewArticles.length} 批 · ${generationLabel}</span></div>${studySet.reviewArticles.map((article) => renderArticle({ badgeText: article.seriesChapter ? `第 ${article.seriesChapter} 章 · 複習第 ${article.batchIndex} 批` : `複習第 ${article.batchIndex} 批`, ...article })).join('')}</section>`);
   container.innerHTML = sections.join('') || '<div class="empty-state">尚未有學習內容。</div>';
 }
 export function renderReviewOutcomes(container, words, forgotten = new Set()) {
@@ -65,6 +70,7 @@ export function renderStories(container, stories) {
     const set = story.studySet || {};
     const title = set.newWordsArticle?.title || set.reviewArticles?.[0]?.title || set.newWords?.join(', ') || '單字學習故事';
     const words = [...(set.newWords || []), ...(set.reviewWords || [])];
-    return `<button class="history-card" data-story-index="${index}"><span class="history-icon">▤</span><strong>${escapeHtml(title)}</strong><small>${escapeHtml(words.join('、') || '學習紀錄')} · ${escapeHtml(story.createdAt ? new Date(story.createdAt).toLocaleDateString('zh-TW') : '')}</small></button>`;
+    const series = set.seriesId ? `《${set.seriesTitle || '故事系列'}》· 第 ${set.seriesState?.chapterCount || ''} 章` : '';
+    return `<button class="history-card" data-story-index="${index}"><span class="history-icon">▤</span><strong>${escapeHtml(title)}</strong><small>${escapeHtml(series ? `${series} · ` : '')}${escapeHtml(words.join('、') || '學習紀錄')} · ${escapeHtml(story.createdAt ? new Date(story.createdAt).toLocaleDateString('zh-TW') : '')}</small></button>`;
   }).join('');
 }
