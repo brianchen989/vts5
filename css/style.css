@@ -18,3 +18,35 @@
 .vocab-library-panel{padding:15px 18px}.library-toolbar{display:flex;align-items:end;gap:14px}.library-toolbar>label{flex:1;min-width:180px}.library-toolbar .field-label{margin-top:0}.library-toolbar select{max-width:420px}.library-actions{display:flex;gap:7px;flex-wrap:wrap}.library-actions .button{white-space:nowrap}.vocab-library-panel>.muted{margin:9px 0 0}.vocab-list-dialog{width:min(430px,calc(100% - 28px));border:1px solid var(--line);border-radius:17px;padding:22px;box-shadow:0 20px 70px #20283a33}.vocab-list-dialog::backdrop{background:#20283a66}.vocab-list-dialog h3{margin:0 0 15px;font-size:17px}.vocab-list-dialog input{font-size:13px}.dialog-error{min-height:18px;margin:7px 0;color:#b65443;font-size:11px}.dialog-actions{display:flex;justify-content:flex-end;gap:8px}.library-actions button:disabled{opacity:.45;cursor:not-allowed}@media(max-width:700px){.library-toolbar{align-items:stretch;flex-direction:column;gap:4px}.library-toolbar>label{min-width:0}.library-toolbar select{max-width:none}.library-actions>*{flex:1}}
 
 .settings-actions{flex-wrap:wrap;gap:8px}.settings-actions #settings-status{flex:1 1 220px}
+
+/* Primary learning path and compact study dialogs */
+.daily-panel #start-study{min-width:210px}
+.first-use-guide{display:flex;align-items:center;justify-content:space-between;gap:16px;border-color:#dcd6ff;background:#fdfcff}
+.first-use-guide h3{margin:5px 0;font-size:15px}
+.first-use-guide .muted{margin:4px 0 0;font-size:11px}
+.onboarding-actions{display:flex;align-items:center;gap:8px;flex:none}
+.library-management{position:relative;min-width:140px}
+.library-management summary{cursor:pointer;list-style:none;border-radius:9px;background:#f2f3f8;color:#626b7f;padding:10px 13px;font-size:11px;font-weight:700;text-align:center}
+.library-management summary::-webkit-details-marker{display:none}
+.library-management[open] .library-actions{margin-top:8px;justify-content:flex-end}
+.story-style-dialog{width:min(460px,calc(100% - 24px));border:1px solid var(--line);border-radius:17px;padding:22px;box-shadow:0 20px 70px #20283a33}
+.story-style-dialog::backdrop{background:#20283a66}
+.story-style-dialog h3{margin:0;font-size:18px}
+.story-style-dialog form>.muted{margin:5px 0 14px}
+.story-style-dialog .style-options{gap:9px}
+.story-style-dialog .style-option{min-height:40px;font-size:12px}
+.review-actions{display:block;margin:20px 0 12px;padding:20px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.review-check-heading h2{font-size:18px;margin:4px 0}
+.review-check-heading p{font-size:12px;line-height:1.7;color:var(--muted);margin:5px 0 12px}
+.review-selection-summary{font-size:11px;color:#6454c4;background:#f8f6ff;border-radius:9px;padding:9px 11px;margin:0 0 10px}
+.review-outcomes{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.review-outcome{min-width:0;min-height:78px;align-content:center;cursor:pointer;transition:border-color .15s,background .15s}
+.review-outcome span{font-size:11px;color:#6755d4}
+.review-outcome small{font-size:10px;color:var(--muted)}
+.review-outcome.is-forgotten span{color:#b65443}
+.review-confirm-bar{position:sticky;bottom:8px;z-index:2;display:flex;justify-content:flex-end;padding:10px 0 2px;margin-top:8px;background:linear-gradient(to bottom,transparent,#fff 28%)}
+.study-error-banner details{margin-top:8px}
+.study-error-banner summary{cursor:pointer;font-size:11px;font-weight:600}
+.study-error-banner details p{overflow-wrap:anywhere}
+.study-error-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+@media(max-width:700px){.daily-panel #start-study{width:100%;min-width:0}.first-use-guide{align-items:stretch;flex-direction:column}.onboarding-actions{width:100%}.onboarding-actions .button{flex:1}.library-toolbar{align-items:stretch}.library-management{width:100%}.library-management[open] .library-actions{justify-content:stretch}.library-management .library-actions>*{flex:1}.review-actions{padding:16px}.review-confirm-bar .button{width:100%}.story-style-dialog{padding:18px}}

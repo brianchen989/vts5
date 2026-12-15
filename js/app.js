@@ -11,6 +11,7 @@ import { generateAiWords } from './modules/aiWordGenerator.js';
 const titles = { today: '今日學習', vocab: '我的單字庫', study: '今日學習內容', history: '故事紀錄', settings: '偏好設定' };
 let user, settings, vocab = [], stories = [], vocabLists = [], activeVocabListId = 'default', currentStudySet, currentStudyRunId, activeWords = [], forgottenWordIds = new Set(), toastTimer, vocabListDialogMode;
 let settingsSaveQueue = Promise.resolve(), pendingSettingsPatch = {}, settingsSaveRevision = 0;
+let storyStyleDraft = new Set(), onboardingHiddenThisSession = false;
 const byId = (id) => document.getElementById(id);
 const dueToday = () => getDueWords(vocab, localDateKey());
 const newToday = () => pickNewWords(vocab, { drawMode: settings.drawMode });
@@ -42,14 +43,33 @@ function refreshDashboard() {
   const newWords = newToday(), due = dueToday();
   renderTodayList(byId('today-list'), newWords, due);
   const activeListName = vocabLists.find((list) => list.id === activeVocabListId)?.name;
-  byId('daily-summary').textContent = `${activeListName ? `「${activeListName}」· ` : ''}今日共 ${newWords.length + due.length} 個單字 · ${due.length} 個待複習`;
-  byId('start-study').disabled = newWords.length + due.length === 0;
+  const hasStudyItems = newWords.length + due.length > 0;
+  byId('daily-summary').textContent = hasStudyItems
+    ? `${activeListName ? `「${activeListName}」· ` : ''}今日 ${newWords.length} 個新字、${due.length} 個待複習`
+    : `${activeListName ? `「${activeListName}」目前沒有` : '目前沒有'}待學習單字；可先準備新單字。`;
+  const startButton = byId('start-study');
+  startButton.dataset.action = hasStudyItems ? 'study' : 'add-words';
+  startButton.innerHTML = hasStudyItems
+    ? `開始今日學習（${newWords.length + due.length}） <span>→</span>`
+    : 'AI 新增 5 個單字 <span>→</span>';
+  startButton.disabled = false;
+  updateFirstUseGuide();
   byId('recent-stories').innerHTML = stories.slice(0, 3).map((story, index) => {
     const set = story.studySet || {};
     const title = set.newWordsArticle?.title || set.reviewArticles?.[0]?.title || set.newWords?.join(', ') || '單字學習故事';
     const series = set.seriesId ? `《${set.seriesTitle || '故事系列'}》· 第 ${set.seriesState?.chapterCount || ''} 章 · ` : '';
     return `<button class="recent-story" data-recent-index="${index}"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(series)}${escapeHtml([...(set.newWords || []), ...(set.reviewWords || [])].join('、'))}</small></button>`;
   }).join('') || '<div class="empty-state"><span>完成一次學習，故事就會收藏在這裡。</span></div>';
+}
+function onboardingDismissed() {
+  if (onboardingHiddenThisSession || !user) return onboardingHiddenThisSession;
+  try { return globalThis.localStorage?.getItem(`vocatale-first-use-${user.uid}`) === 'dismissed'; }
+  catch { return false; }
+}
+function updateFirstUseGuide() {
+  const guide = byId('first-use-guide');
+  if (!guide) return;
+  guide.hidden = vocab.length > 0 || onboardingDismissed();
 }
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]); }
 function refreshVocab() {
@@ -73,6 +93,95 @@ function refreshVocabLists() {
   byId('vocab-list-summary').textContent = current
     ? `目前單字庫：${current.name} · ${vocab.length} 個單字；複習進度各自保存。`
     : '正在載入單字庫…';
+}
+function renderStoryStylePicker() {
+  const container = byId('story-style-options');
+  container.innerHTML = STYLE_PRESETS.map((preset) => {
+    const selected = storyStyleDraft.has(preset.id);
+    return `<button type="button" class="style-option ${selected ? 'is-active' : ''}" data-story-style="${escapeHtml(preset.id)}" aria-pressed="${selected}">${escapeHtml(preset.label)}</button>`;
+  }).join('');
+  byId('story-style-dialog-error').textContent = '';
+}
+function openStoryStylePicker() {
+  storyStyleDraft = new Set(settings.selectedTags || []);
+  if (storyStyleDraft.size === 0) storyStyleDraft.add(STYLE_PRESETS[0].id);
+  renderStoryStylePicker();
+  byId('story-style-dialog').showModal();
+}
+function buildStoryStylePrompt(selectedTags) {
+  const presetPrompt = (tags) => tags
+    .map((tag) => STYLE_PRESETS.find((preset) => preset.id === tag)?.prompt)
+    .filter(Boolean)
+    .join('\n');
+  const savedPrompt = String(settings.stylePrompt || '').trim();
+  const oldPresetPrompt = presetPrompt(settings.selectedTags || []);
+  const customPrompt = oldPresetPrompt && savedPrompt.startsWith(oldPresetPrompt)
+    ? savedPrompt.slice(oldPresetPrompt.length).trim()
+    : savedPrompt;
+  return [presetPrompt(selectedTags), customPrompt].filter(Boolean).join('\n') || DEFAULT_STYLE_PROMPT;
+}
+function updateReviewSummary() {
+  const forgottenCount = forgottenWordIds.size;
+  const rememberedCount = Math.max(0, activeWords.length - forgottenCount);
+  byId('review-selection-summary').textContent = forgottenCount
+    ? `已標記 ${forgottenCount} 個還不熟；其餘 ${rememberedCount} 個會視為已記得。`
+    : `尚未標記還不熟的單字；目前 ${rememberedCount} 個都會視為已記得。`;
+}
+function renderStudyFailure(error, styleTags, generationFinished) {
+  const container = byId('study-feedback');
+  const message = error?.message || '無法準備學習內容，請再試一次。';
+  const isBusy = /\b503\b/.test(message);
+  const isLimited = /\b429\b/.test(message);
+  const banner = document.createElement('div');
+  banner.className = 'error-banner study-error-banner';
+  const title = document.createElement('strong');
+  title.textContent = generationFinished ? '故事已產生，但未完成儲存' : '目前無法完成';
+  const description = document.createElement('p');
+  description.textContent = generationFinished
+    ? '請檢查網路後回到今日學習；系統未更新這次的複習進度。'
+    : isBusy
+      ? 'Gemini 暫時繁忙，文章尚未完成。你可以重試，或改用自己的 API Key。'
+      : isLimited
+        ? '目前生成次數已達暫時上限，請稍後重試，或使用自己的 API Key。'
+        : '生成沒有完成，請重試或查看錯誤詳情。';
+  banner.append(title, description);
+
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = '查看錯誤詳情';
+  const detailText = document.createElement('p');
+  detailText.textContent = message;
+  details.append(summary, detailText);
+  banner.append(details);
+
+  const actions = document.createElement('div');
+  actions.className = 'study-error-actions';
+  if (!generationFinished) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'button button-primary';
+    retry.textContent = '重試生成';
+    retry.addEventListener('click', () => startStudy(styleTags));
+    actions.append(retry);
+  }
+  if (!getGeminiApiKey()) {
+    const settingsLink = document.createElement('button');
+    settingsLink.type = 'button';
+    settingsLink.className = 'button button-quiet';
+    settingsLink.textContent = '前往偏好設定輸入自己的 API Key';
+    settingsLink.addEventListener('click', () => navigate('settings'));
+    actions.append(settingsLink);
+  }
+  if (generationFinished) {
+    const home = document.createElement('button');
+    home.type = 'button';
+    home.className = 'button button-quiet';
+    home.textContent = '回今日總覽';
+    home.addEventListener('click', () => navigate('today'));
+    actions.append(home);
+  }
+  banner.append(actions);
+  container.replaceChildren(banner);
 }
 function refreshStories() { renderStories(byId('history-list'), stories); }
 async function syncData() {
@@ -213,25 +322,41 @@ async function openWorkspace(me) {
     byId('app-notice').textContent = `無法載入帳號資料：${error.message}`;
   }
 }
-async function startStudy() {
+async function handleStartStudy() {
+  if (!newToday().length && !dueToday().length) {
+    navigate('vocab');
+    await addAiWords();
+    return;
+  }
+  openStoryStylePicker();
+}
+async function startStudy(styleTags = [...storyStyleDraft]) {
   const fresh = newToday(), due = dueToday();
   const newWords = fresh.map((item) => item.word), reviewWords = due.map((item) => item.word);
   if (!newWords.length && !reviewWords.length) { toast('今天的學習清單已完成'); return; }
-  activeWords = [...fresh, ...due];
+  const selectedStyleTags = [...styleTags];
+  const stylePrompt = buildStoryStylePrompt(selectedStyleTags);
+  activeWords = [
+    ...fresh.map((item) => ({ ...item, studyKind: '新單字' })),
+    ...due.map((item) => ({ ...item, studyKind: '到期複習' })),
+  ];
   forgottenWordIds = new Set();
   currentStudyRunId = null;
+  currentStudySet = null;
   navigate('study'); byId('review-actions').hidden = true;
   renderLoading(byId('study-feedback'), '正在準備單字卡與故事…');
   byId('study-content').replaceChildren();
+  let generationFinished = false;
   try {
     currentStudySet = await generateStudySet(newWords, reviewWords, {
-      stylePrompt: settings.stylePrompt || DEFAULT_STYLE_PROMPT,
+      stylePrompt,
       storyContinuityEnabled: settings.storyContinuityEnabled === true,
       storySeriesState: settings.storySeriesState || null,
       advancedStoryWorld: settings.advancedStoryWorld || '',
       advancedStoryCharacters: settings.advancedStoryCharacters || '',
       onProgress: (message) => renderLoading(byId('study-feedback'), message),
     });
+    generationFinished = true;
     renderStudySet(byId('study-content'), currentStudySet);
     const savedStory = await dataService.saveStory(currentStudySet, activeWords);
     if (currentStudySet.seriesState) {
@@ -242,8 +367,11 @@ async function startStudy() {
     stories = await dataService.getStories();
     byId('study-feedback').replaceChildren();
     renderReviewOutcomes(byId('review-outcomes'), activeWords, forgottenWordIds);
+    byId('review-actions-title').textContent = reviewWords.length ? '完成今天的複習' : '完成本次學習';
+    byId('complete-review').textContent = reviewWords.length ? '完成並更新複習進度' : '完成學習並更新進度';
+    updateReviewSummary();
     byId('review-actions').hidden = false;
-  } catch (error) { renderError(byId('study-feedback'), error.message || '無法準備學習內容，請再試一次。'); }
+  } catch (error) { renderStudyFailure(error, selectedStyleTags, generationFinished); }
 }
 async function finishReviews() {
   if (!currentStudyRunId) { toast('找不到本次學習紀錄，請重新開始今日學習。'); return; }
@@ -252,7 +380,7 @@ async function finishReviews() {
     const result = await dataService.completeStudyRun(currentStudyRunId, [...forgottenWordIds]);
     vocab = await dataService.getVocab(activeVocabListId);
     byId('review-actions').hidden = true;
-    toast(result.alreadyCompleted ? '這次學習已完成，進度沒有重複更新' : '太好了，今日複習已完成');
+    toast(result.alreadyCompleted ? '這次學習已完成，進度沒有重複更新' : '完成了，單字複習進度已更新');
     navigate('today');
   } catch (error) {
     renderError(byId('study-feedback'), error.message || '更新複習進度失敗，請稍後重試。');
@@ -430,10 +558,43 @@ function bindEvents() {
   byId('delete-vocab-list').addEventListener('click', removeActiveVocabList);
   byId('vocab-list-form').addEventListener('submit', saveVocabList);
   byId('cancel-vocab-list').addEventListener('click', () => byId('vocab-list-dialog').close());
+  byId('first-use-add-words').addEventListener('click', () => navigate('vocab'));
+  byId('dismiss-first-use').addEventListener('click', () => {
+    onboardingHiddenThisSession = true;
+    try { globalThis.localStorage?.setItem(`vocatale-first-use-${user?.uid || 'preview'}`, 'dismissed'); } catch {}
+    updateFirstUseGuide();
+  });
+  byId('story-style-options').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-story-style]');
+    if (!button) return;
+    const id = button.dataset.storyStyle;
+    if (storyStyleDraft.has(id)) {
+      if (storyStyleDraft.size === 1) {
+        byId('story-style-dialog-error').textContent = '請至少選擇一種故事風格。';
+        return;
+      }
+      storyStyleDraft.delete(id);
+    } else if (storyStyleDraft.size < 3) storyStyleDraft.add(id);
+    else {
+      byId('story-style-dialog-error').textContent = '最多選擇 3 種故事風格。';
+      return;
+    }
+    renderStoryStylePicker();
+  });
+  byId('cancel-story-style').addEventListener('click', () => byId('story-style-dialog').close());
+  byId('confirm-story-style').addEventListener('click', async () => {
+    if (!storyStyleDraft.size) {
+      byId('story-style-dialog-error').textContent = '請至少選擇一種故事風格。';
+      return;
+    }
+    const selected = [...storyStyleDraft];
+    byId('story-style-dialog').close();
+    await startStudy(selected);
+  });
   document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.view)));
   document.querySelectorAll('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));
   byId('mobile-menu').addEventListener('click', () => document.querySelector('.sidebar').classList.toggle('is-open'));
-  byId('start-study').addEventListener('click', startStudy);
+  byId('start-study').addEventListener('click', handleStartStudy);
   byId('generate-ai-words').addEventListener('click', addAiWords);
   byId('complete-review').addEventListener('click', () => finishReviews());
   byId('review-outcomes').addEventListener('click', (event) => {
@@ -441,6 +602,7 @@ function bindEvents() {
     const id = button.dataset.forgotWord;
     if (forgottenWordIds.has(id)) forgottenWordIds.delete(id); else forgottenWordIds.add(id);
     renderReviewOutcomes(byId('review-outcomes'), activeWords, forgottenWordIds);
+    updateReviewSummary();
   });
   byId('quick-add-form').addEventListener('submit', async (event) => {
     event.preventDefault(); const form = new FormData(event.currentTarget);

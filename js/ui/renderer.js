@@ -60,7 +60,8 @@ export function renderReviewOutcomes(container, words, forgotten = new Set()) {
   container.innerHTML = words.map((item) => {
     const key = item.id || encodeURIComponent(String(item.word).toLocaleLowerCase());
     const selected = forgotten.has(key);
-    return `<button type="button" class="review-outcome ${selected ? 'is-forgotten' : ''}" data-forgot-word="${key}" aria-pressed="${selected}"><strong>${escapeHtml(item.word)}</strong><span>${selected ? '尚不熟悉 · 點擊取消' : '我記得'}</span><small>點擊標記為尚不熟悉</small></button>`;
+    const kind = item.studyKind || (Number(item.stage) > 0 ? '到期複習' : '新單字');
+    return `<button type="button" class="review-outcome ${selected ? 'is-forgotten' : ''}" data-forgot-word="${escapeHtml(key)}" aria-pressed="${selected}"><strong>${escapeHtml(item.word)}</strong><span>${selected ? '已標記：還不熟' : '標記為還不熟'}</span><small>${escapeHtml(kind)}</small></button>`;
   }).join('');
 }
 export function renderStories(container, stories) {
