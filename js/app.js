@@ -25,6 +25,11 @@ const helpFaq = {
     steps: ['開啟「偏好設定」，找到 Gemini API Key 區塊。', '在 Google AI Studio 建立 Key，貼到輸入欄；可選擇是否記住在這台裝置。', '按「測試並儲存」。個人 Key 儲存在此瀏覽器，之後生成會優先使用；不設定時會使用網站共享服務。'],
     action: '前往偏好設定', view: 'settings', target: 'gemini-key-input',
   },
+  'story-style': {
+    title: '如何調整故事風格？',
+    steps: ['前往「偏好設定」，找到「故事風格」。', '點選風格標籤即可選取或取消，最多可同時選 3 種；設定會自動儲存。', '想指定主題或氛圍，可填寫「自訂故事提示」；要設定世界觀或角色，請展開「進階故事設定」。'],
+    action: '前往故事風格設定', view: 'settings', target: 'style-options',
+  },
 };
 let user, settings, vocab = [], stories = [], vocabLists = [], activeVocabListId = 'default', currentStudySet, currentStudyRunId, activeWords = [], forgottenWordIds = new Set(), toastTimer, vocabListDialogMode;
 let settingsSaveQueue = Promise.resolve(), pendingSettingsPatch = {}, settingsSaveRevision = 0;
@@ -624,7 +629,13 @@ function bindEvents() {
     setHelpOpen(false);
     navigate(view);
     if (target === 'open-import') byId('open-import').click();
-    requestAnimationFrame(() => byId(target)?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      const targetNode = target === 'style-options'
+        ? document.querySelector('#style-options .style-option')
+        : byId(target);
+      targetNode?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      targetNode?.focus({ preventScroll: true });
+    });
   });
   byId('mock-sign-in').addEventListener('click', async () => {
     byId('mock-sign-in').disabled = true;
