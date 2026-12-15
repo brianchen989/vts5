@@ -5,10 +5,27 @@ import { localDateKey, pickNewWords, getDueWords } from './modules/srsScheduler.
 import { parseVocabTextDetailed, normalizeVocabRows } from './modules/vocabImporter.js';
 import { renderTodayList, renderVocabTable, renderStudySet, renderStories, renderReviewOutcomes, renderLoading, renderError, renderStatusMessage } from './ui/renderer.js';
 import { getApiKey, clearApiKey, getGeminiApiKey, isGeminiApiKeyRemembered, saveGeminiApiKey, clearGeminiApiKey, getStylePrompt, clearStylePrompt } from './utils/storage.js';
-import { verifyGeminiApiKey } from './modules/geminiService.js';
+import { verifyGeminiApiKey, askDefaultGeminiHelp } from './modules/geminiService.js';
 import { generateAiWords } from './modules/aiWordGenerator.js';
 
 const titles = { today: '今日學習', vocab: '我的單字庫', study: '今日學習內容', history: '故事紀錄', settings: '偏好設定' };
+const helpFaq = {
+  start: {
+    title: '怎麼開始學習？',
+    steps: ['先在「我的單字庫」新增單字；也可以從今日學習頁右側的「新增學習單字」快速加入。', '回到「今日學習」，確認今日新字與待複習清單。', '按「開始今日學習」，閱讀字卡和故事，完成最後的複習標記。'],
+    action: '前往今日學習', view: 'today', target: 'start-study',
+  },
+  'add-word': {
+    title: '怎麼新增單字？',
+    steps: ['在今日學習頁的「新增學習單字」輸入英文單字和選填的中文意思，再按「加入單字」。', '或前往「我的單字庫」，選擇「匯入單字」用 CSV／TXT 匯入，也可以手動新增多個單字。', '需要推薦單字時，可在單字庫按「AI 新增 5 個單字」；共享服務會受用量限制。'],
+    action: '前往我的單字庫', view: 'vocab', target: 'open-import',
+  },
+  'api-key': {
+    title: '如何設定自己的 API Key？',
+    steps: ['開啟「偏好設定」，找到 Gemini API Key 區塊。', '在 Google AI Studio 建立 Key，貼到輸入欄；可選擇是否記住在這台裝置。', '按「測試並儲存」。個人 Key 儲存在此瀏覽器，之後生成會優先使用；不設定時會使用網站共享服務。'],
+    action: '前往偏好設定', view: 'settings', target: 'gemini-key-input',
+  },
+};
 let user, settings, vocab = [], stories = [], vocabLists = [], activeVocabListId = 'default', currentStudySet, currentStudyRunId, activeWords = [], forgottenWordIds = new Set(), toastTimer, vocabListDialogMode;
 let settingsSaveQueue = Promise.resolve(), pendingSettingsPatch = {}, settingsSaveRevision = 0;
 let storyStyleDraft = new Set(), onboardingHiddenThisSession = false;
@@ -19,6 +36,53 @@ const newToday = () => pickNewWords(vocab, { drawMode: settings.drawMode });
 function toast(message) {
   const node = byId('toast'); node.textContent = message; node.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => node.classList.remove('show'), 2400);
+}
+function setAssistantImageState(state) {
+  document.querySelectorAll('[data-assistant-image]').forEach((image) => {
+    const imageState = image.classList.contains('help-toggle-image') ? 'idle' : state;
+    image.dataset.assistantState = imageState;
+    image.src = `./assets/assistant/${imageState}.png`;
+  });
+}
+function showHelpFaq(key) {
+  const item = helpFaq[key];
+  if (!item) return;
+  const answer = byId('help-faq-answer');
+  answer.replaceChildren();
+  const heading = document.createElement('h3');
+  heading.textContent = item.title;
+  const steps = document.createElement('ol');
+  item.steps.forEach((step) => {
+    const li = document.createElement('li');
+    li.textContent = step;
+    steps.append(li);
+  });
+  const action = document.createElement('button');
+  action.type = 'button';
+  action.className = 'button button-primary';
+  action.dataset.helpGo = item.view;
+  action.dataset.helpTarget = item.target;
+  action.textContent = item.action;
+  answer.append(heading, steps, action);
+  answer.hidden = false;
+}
+function appendHelpMessage(text, role, withSettingsLink = false) {
+  const message = document.createElement('div');
+  message.className = `help-message help-message-${role}`;
+  const paragraph = document.createElement('p');
+  paragraph.textContent = text;
+  message.append(paragraph);
+  if (withSettingsLink) {
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'help-inline-link';
+    link.dataset.helpGo = 'settings';
+    link.dataset.helpTarget = 'gemini-key-input';
+    link.textContent = '查看偏好設定';
+    message.append(link);
+  }
+  byId('help-chat-messages').append(message);
+  message.scrollIntoView({ block: 'end', behavior: 'smooth' });
 }
 function navigate(view) {
   if (!titles[view]) return;
@@ -484,6 +548,80 @@ function showRecentStory(index) {
 function escapeHtmlDate(date) { return date.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }); }
 
 function bindEvents() {
+  const helpPanel = byId('help-panel');
+  const setHelpOpen = (open) => {
+    helpPanel.hidden = !open;
+    byId('help-toggle').setAttribute('aria-expanded', String(open));
+    byId('help-toggle').setAttribute('aria-label', open ? '關閉 VocaTale 使用助手' : '開啟 VocaTale 使用助手');
+    if (open) {
+      setAssistantImageState('open');
+      byId('help-faq-view').hidden = false;
+      byId('help-chat-view').hidden = true;
+      document.querySelector('.help-faq-list button')?.focus();
+    } else {
+      setAssistantImageState('idle');
+      byId('help-toggle').focus();
+    }
+  };
+  document.querySelectorAll('[data-assistant-image]').forEach((image) => {
+    const fallback = image.parentElement.querySelector(image.classList.contains('help-toggle-image') ? '.help-toggle-fallback' : '.help-avatar-fallback');
+    image.addEventListener('load', () => { image.hidden = false; if (fallback) fallback.hidden = true; });
+    image.addEventListener('error', () => { image.hidden = true; if (fallback) fallback.hidden = false; });
+    if (image.complete && image.naturalWidth > 0) { image.hidden = false; if (fallback) fallback.hidden = true; }
+  });
+  byId('help-toggle').addEventListener('click', () => setHelpOpen(helpPanel.hidden));
+  byId('help-close').addEventListener('click', () => setHelpOpen(false));
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !helpPanel.hidden) setHelpOpen(false); });
+  document.querySelector('.help-faq-list').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-help-faq]');
+    if (button) showHelpFaq(button.dataset.helpFaq);
+  });
+  byId('help-ask-ai').addEventListener('click', () => {
+    byId('help-faq-view').hidden = true;
+    byId('help-chat-view').hidden = false;
+    byId('help-question').focus();
+  });
+  byId('help-back-faq').addEventListener('click', () => {
+    byId('help-chat-view').hidden = true;
+    byId('help-faq-view').hidden = false;
+    document.querySelector('.help-faq-list button')?.focus();
+  });
+  byId('help-chat-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const input = byId('help-question');
+    const question = input.value.trim();
+    if (!question) return;
+    const send = byId('help-send');
+    const currentView = document.querySelector('.view.is-visible')?.id.replace('view-', '') || 'today';
+    const page = titles[currentView] || 'VocaTale';
+    appendHelpMessage(question, 'user');
+    input.value = '';
+    send.disabled = true;
+    input.disabled = true;
+    setAssistantImageState('thinking');
+    try {
+      const answer = await askDefaultGeminiHelp({ question, page });
+      setAssistantImageState('reply');
+      appendHelpMessage(answer, 'assistant');
+    } catch (error) {
+      setAssistantImageState('open');
+      appendHelpMessage(`${error.message || '目前無法回答。'}你可以稍後再試，或查看偏好設定；基本操作也可以從常見問題查詢。`, 'assistant', true);
+    } finally {
+      send.disabled = false;
+      input.disabled = false;
+      input.focus();
+    }
+  });
+  byId('help-panel').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-help-go]');
+    if (!button) return;
+    const view = button.dataset.helpGo;
+    const target = button.dataset.helpTarget;
+    setHelpOpen(false);
+    navigate(view);
+    if (target === 'open-import') byId('open-import').click();
+    requestAnimationFrame(() => byId(target)?.focus({ preventScroll: true }));
+  });
   byId('mock-sign-in').addEventListener('click', async () => {
     byId('mock-sign-in').disabled = true;
     try { await openWorkspace(await dataService.signInMock()); }

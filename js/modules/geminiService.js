@@ -71,3 +71,15 @@ export async function generateDefaultGeminiContent({ model, prompt, responseSche
   });
   return readJson(response);
 }
+
+export async function askDefaultGeminiHelp({ question, page }) {
+  const response = await fetchWithTimeout(`${DEFAULT_GEMINI_WORKER_URL}help`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, page }),
+  });
+  const payload = await readJson(response);
+  const answer = payload?.answer;
+  if (typeof answer !== 'string' || !answer.trim()) throw new Error('助手沒有提供回答，請稍後再試。');
+  return answer.trim();
+}

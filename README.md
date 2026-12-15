@@ -24,13 +24,17 @@ In **我的單字庫**, create, rename, and switch between named vocabulary libr
 
 In **偏好設定 → 故事連載**, enable **所有故事接續同一個系列** to continue the new-word story and each review batch as sequential chapters. The app saves the series title, fixed setting and characters, a short plot summary, open story threads, and chapter count in the learner's settings. Turning continuity off pauses the series without deleting it; turn it on again to continue. Choose **開始新系列** to clear the saved series state so the next generated story starts at chapter 1. Existing archived stories remain unchanged. Publish the updated `firestore.rules` after deploying this feature so Firestore accepts the new preference and chapter metadata.
 
+The floating **VocaTale 小幫手** opens three common operation answers without using AI. For an additional question, **詢問 AI** sends only the current question (up to 500 characters) and the current page label to the Worker `/help` route. It does not send the personal API key, vocabulary, stories, or previous chat messages. The Worker answers from a fixed VocaTale operation guide and directs uncertain questions to preferences or the site administrator. Help requests use separate limits of 10 per client IP and 60 per Cloudflare edge location per minute, with a 512-token response cap. Help and story generation still consume the same Gemini secret/quota, so these per-minute limits are not a strict daily spending cap.
+
+To add the assistant artwork, create `assets/assistant/` at the repository root and place these PNG files there: `idle.png` (floating button), `open.png` (panel header), `thinking.png` (while a question is processing), and `reply.png` (after a reply). If an image is missing, the assistant displays a symbol fallback. No image files are included in this change.
+
 Expand **進階故事設定（選填）** in preferences to supply a story world and/or main-character descriptions. These optional notes guide both standalone stories and serialized chapters. In an active series, custom world or character notes take precedence for future chapters.
 
 Available story styles include TOEFL academic, mystery, science-fiction adventure, campus life, isekai, and urban superpowers. Up to three styles can be combined.
 
 ### Cloudflare Worker setup and limits
 
-The Worker source is in [`cloudflare-worker/worker.js`](cloudflare-worker/worker.js), with rate-limit bindings in [`cloudflare-worker/wrangler.toml`](cloudflare-worker/wrangler.toml). The limits are 20 requests per client IP per minute and 120 requests per Cloudflare edge location per minute, with a 24,000-character request-body cap, an 18,000-character prompt cap, and 2,048 output tokens. Cloudflare rate-limit counters are per edge location and can exceed the threshold; these limits are not a strict daily spending cap.
+The Worker source is in [`cloudflare-worker/worker.js`](cloudflare-worker/worker.js), with separate rate-limit bindings for article/word generation and assistant help in [`cloudflare-worker/wrangler.toml`](cloudflare-worker/wrangler.toml). Generation allows 20 requests per client IP and 120 requests per Cloudflare edge location per minute. Help allows 10 per IP and 60 per edge location per minute. Generation has a 24,000-character request-body cap, an 18,000-character prompt cap, and 2,048 output tokens; help accepts at most 500 question characters and returns at most 512 tokens. Cloudflare rate-limit counters are per edge location and can exceed the threshold; neither service has a strict daily spending cap.
 
 To deploy the Worker from this folder, install Node.js, open PowerShell in `cloudflare-worker/`, then run:
 
