@@ -26,7 +26,7 @@
 .help-toggle:focus-visible,.help-panel button:focus-visible{outline:3px solid #b9afff;outline-offset:3px}
 .help-toggle-image{width:100%;height:100%;object-fit:cover}
 .help-toggle-fallback{font-size:30px;line-height:1}
-.help-panel{position:absolute;right:0;bottom:82px;width:min(390px,calc(100vw - 32px));max-height:min(640px,calc(100vh - 112px));display:flex;flex-direction:column;overflow:hidden;border:1px solid #e8e5f3;border-radius:19px;background:#fff;box-shadow:0 18px 60px #20283a2b}
+.help-panel{position:absolute;right:0;bottom:82px;width:min(390px,calc(100vw - 32px));max-height:min(640px,calc(100vh - 150px));display:flex;flex-direction:column;overflow:hidden;border:1px solid #e8e5f3;border-radius:19px;background:#fff;box-shadow:0 18px 60px #20283a2b}
 .help-panel-header{display:flex;align-items:center;gap:11px;padding:15px 16px;border-bottom:1px solid var(--line);background:linear-gradient(120deg,#fbfaff,#fff)}
 .help-avatar,.help-avatar-fallback{width:42px;height:42px;flex:none;display:grid;place-items:center;object-fit:cover;border-radius:50%;background:#f1efff;color:var(--purple);font-size:21px}
 .help-panel-header h2{margin:0;font-size:14px}.help-panel-header p{margin:3px 0 0;font-size:10px;color:var(--muted)}
@@ -56,16 +56,16 @@
 .help-chat-form :disabled{opacity:.55;cursor:wait}
 .help-privacy-note{margin:0;color:#979eae;font-size:9px;line-height:1.55}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-@media(max-width:700px){.help-assistant{right:15px;bottom:15px}.help-toggle{width:60px;height:60px}.help-panel{bottom:72px;max-height:calc(100vh - 98px)}}
+@media(max-width:700px){.help-assistant{right:15px;bottom:15px}.help-toggle{width:60px;height:60px}.help-panel{bottom:72px;max-height:calc(100vh - 140px)}}
 
 /* Primary learning path and compact study dialogs */
 .daily-panel-actions{display:flex;align-items:center;gap:12px}
-.daily-panel .start-study-button{min-width:228px;min-height:50px;display:inline-flex;align-items:center;justify-content:center;gap:12px;padding:11px 18px;border-radius:13px;font-size:16px;letter-spacing:.1px;background:linear-gradient(135deg,#7964ee,#624bd7);box-shadow:0 7px 17px #7058e845, inset 0 1px #ffffff35;animation:study-breathe 2.4s ease-in-out infinite}
+.daily-panel .start-study-button{min-width:228px;min-height:50px;display:inline-flex;align-items:center;justify-content:center;gap:12px;padding:11px 18px;border-radius:13px;font-size:16px;letter-spacing:.1px;background:linear-gradient(135deg,#7964ee,#624bd7);box-shadow:0 7px 17px #7058e845, inset 0 1px #ffffff35;animation:study-breathe 2s ease-in-out infinite}
 .daily-panel .start-study-button:hover{animation:none;background:linear-gradient(135deg,#7058e8,#553bc8);box-shadow:0 9px 20px #7058e84d, inset 0 1px #ffffff35;transform:translateY(-2px)}
 .daily-panel .start-study-button:active{animation:none;transform:translateY(0);box-shadow:0 3px 9px #7058e833}
 .daily-panel .start-study-button:focus-visible{animation:none;outline:3px solid #b9afff;outline-offset:3px}
 .daily-panel .start-study-button span{width:26px;height:26px;display:grid;place-items:center;border-radius:50%;background:#ffffff27;color:#fff;font-size:15px;line-height:1;flex:none}
-@keyframes study-breathe{0%,100%{box-shadow:0 7px 17px #7058e845,inset 0 1px #ffffff35}50%{box-shadow:0 10px 25px #7058e86b,inset 0 1px #ffffff45}}
+@keyframes study-breathe{0%,100%{transform:scale(1);box-shadow:0 7px 17px #7058e845,inset 0 1px #ffffff35}50%{transform:translateY(-2px) scale(1.045);box-shadow:0 13px 28px #7058e87a,inset 0 1px #ffffff45}}
 @media(prefers-reduced-motion:reduce){.daily-panel .start-study-button{animation:none}}
 @media(max-width:760px){.daily-panel .panel-heading{align-items:flex-start;flex-wrap:wrap}.daily-panel-actions{width:100%;justify-content:space-between;gap:8px}.daily-panel .start-study-button{flex:1;min-width:0}}
 .first-use-guide{display:flex;align-items:center;justify-content:space-between;gap:16px;border-color:#dcd6ff;background:#fdfcff}
@@ -105,7 +105,7 @@
 .quick-ai-status.error{color:#b65443}
 
 /* Keep the floating assistant easy to reach on desktop and mobile. */
-.help-toggle{width:84px;height:84px}
-.help-toggle-fallback{font-size:36px}
-.help-panel{bottom:98px}
-@media(max-width:700px){.help-toggle{width:76px;height:76px}.help-panel{bottom:90px}}
+.help-toggle{width:100px;height:100px}
+.help-toggle-fallback{font-size:42px}
+.help-panel{bottom:114px}
+@media(max-width:700px){.help-toggle{width:88px;height:88px}.help-panel{bottom:102px;max-height:calc(100vh - 140px)}}
