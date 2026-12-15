@@ -26,7 +26,7 @@ In **偏好設定 → 故事連載**, enable **所有故事接續同一個系列
 
 The floating **VocaTale 小幫手** opens three common operation answers without using AI. For an additional question, **詢問 AI** sends only the current question (up to 500 characters) and the current page label to the Worker `/help` route. It does not send the personal API key, vocabulary, stories, or previous chat messages. The Worker answers from a fixed VocaTale operation guide and directs uncertain questions to preferences or the site administrator. Help requests use separate limits of 10 per client IP and 60 per Cloudflare edge location per minute, with a 512-token response cap. Help and story generation still consume the same Gemini secret/quota, so these per-minute limits are not a strict daily spending cap.
 
-To add the assistant artwork, create `assets/assistant/` at the repository root and place these PNG files there: `idle.png` (floating button), `open.png` (panel header), `thinking.png` (while a question is processing), and `reply.png` (after a reply). If an image is missing, the assistant displays a symbol fallback. No image files are included in this change.
+To add the assistant artwork, create `assets/assistant/` at the repository root and place these PNG files there: `idle.png` (floating button), `thinking.png` (panel open and waiting for a reply; the same image is used for both states), and `reply.png` (after a reply). If an image is missing, the assistant displays a symbol fallback.
 
 Expand **進階故事設定（選填）** in preferences to supply a story world and/or main-character descriptions. These optional notes guide both standalone stories and serialized chapters. In an active series, custom world or character notes take precedence for future chapters.
 

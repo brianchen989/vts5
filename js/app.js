@@ -39,7 +39,9 @@ function toast(message) {
 }
 function setAssistantImageState(state) {
   document.querySelectorAll('[data-assistant-image]').forEach((image) => {
-    const imageState = image.classList.contains('help-toggle-image') ? 'idle' : state;
+    const imageState = image.classList.contains('help-toggle-image')
+      ? 'idle'
+      : (state === 'open' || state === 'thinking' ? 'thinking' : state);
     image.dataset.assistantState = imageState;
     image.src = `./assets/assistant/${imageState}.png`;
   });
