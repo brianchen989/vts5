@@ -460,10 +460,10 @@ async function addWords(rows, deck, source = '手動新增', parseIssues = { inv
   byId('import-message').textContent = `匯入完成：新增 ${result.addedCount} 個，略過重複 ${result.skippedCount + parseIssues.duplicateCount} 個，格式錯誤 ${parseIssues.invalidCount} 筆。`;
   vocab = await dataService.getVocab(activeVocabListId); refreshVocab(); refreshVocabLists(); refreshDashboard(); toast(`成功新增 ${result.addedCount} 個單字`);
 }
-async function addAiWords() {
-  const button = byId('generate-ai-words');
-  const status = byId('ai-word-status');
-  button.disabled = true;
+async function addAiWords(button = byId('generate-ai-words'), status = byId('ai-word-status')) {
+  const buttons = [...new Set([button, byId('generate-ai-words'), byId('quick-generate-ai-words')].filter(Boolean))];
+  const buttonLabels = new Map(buttons.map((item) => [item, item.textContent]));
+  buttons.forEach((item) => { item.disabled = true; });
   button.textContent = '✦ 正在生成…';
   status.classList.remove('error');
   status.textContent = 'AI 正在挑選 TOEFL 單字並撰寫中文解釋…';
@@ -486,8 +486,10 @@ async function addAiWords() {
     status.classList.add('error');
     status.textContent = error.message || 'AI 單字生成失敗，請稍後再試。';
   } finally {
-    button.disabled = false;
-    button.textContent = '✦ AI 新增 5 個單字';
+    buttons.forEach((item) => {
+      item.disabled = false;
+      item.textContent = buttonLabels.get(item);
+    });
   }
 }
 function openVocabListDialog(mode) {
@@ -735,7 +737,8 @@ function bindEvents() {
   document.querySelectorAll('[data-go]').forEach((button) => button.addEventListener('click', () => navigate(button.dataset.go)));
   byId('mobile-menu').addEventListener('click', () => document.querySelector('.sidebar').classList.toggle('is-open'));
   byId('start-study').addEventListener('click', handleStartStudy);
-  byId('generate-ai-words').addEventListener('click', addAiWords);
+  byId('generate-ai-words').addEventListener('click', () => addAiWords());
+  byId('quick-generate-ai-words').addEventListener('click', (event) => addAiWords(event.currentTarget, byId('quick-ai-word-status')));
   byId('complete-review').addEventListener('click', () => finishReviews());
   byId('review-outcomes').addEventListener('click', (event) => {
     const button = event.target.closest('[data-forgot-word]'); if (!button) return;

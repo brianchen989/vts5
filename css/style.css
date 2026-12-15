@@ -97,3 +97,15 @@
 .study-error-banner details p{overflow-wrap:anywhere}
 .study-error-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 @media(max-width:700px){.daily-panel .panel-heading{align-items:flex-start;flex-wrap:wrap}.daily-panel-actions{width:100%;justify-content:space-between;gap:8px}.daily-panel .start-study-button{flex:1;min-width:0;min-height:48px;font-size:14px}.first-use-guide{align-items:stretch;flex-direction:column}.onboarding-actions{width:100%}.onboarding-actions .button{flex:1}.library-toolbar{align-items:stretch}.library-management{width:100%}.library-management[open] .library-actions{justify-content:stretch}.library-management .library-actions>*{flex:1}.review-actions{padding:16px}.review-confirm-bar .button{width:100%}.story-style-dialog{padding:18px}}
+
+.quick-ai-generator{margin-top:11px}
+.button-ai-generate{width:100%;border:1px solid #ded8ff;background:#f7f5ff;color:#6552cf;box-shadow:none}
+.button-ai-generate:hover{background:#efecff;color:#503cc0}
+.quick-ai-status{margin:6px 2px 0;font-size:9px;line-height:1.55}
+.quick-ai-status.error{color:#b65443}
+
+/* Keep the floating assistant easy to reach on desktop and mobile. */
+.help-toggle{width:84px;height:84px}
+.help-toggle-fallback{font-size:36px}
+.help-panel{bottom:98px}
+@media(max-width:700px){.help-toggle{width:76px;height:76px}.help-panel{bottom:90px}}
