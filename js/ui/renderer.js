@@ -55,13 +55,13 @@ export function renderStudySet(container, studySet) {
   if (studySet.reviewArticles?.length) sections.push(`<section class="result-section"><div class="result-section__header"><h2>複習閱讀故事</h2><span class="count-chip">${studySet.reviewArticles.length} 批 · ${generationLabel}</span></div>${studySet.reviewArticles.map((article) => renderArticle({ badgeText: article.seriesChapter ? `第 ${article.seriesChapter} 章 · 複習第 ${article.batchIndex} 批` : `複習第 ${article.batchIndex} 批`, ...article })).join('')}</section>`);
   container.innerHTML = sections.join('') || '<div class="empty-state">尚未有學習內容。</div>';
 }
-export function renderReviewOutcomes(container, words, forgotten = new Set()) {
+export function renderReviewOutcomes(container, words, forgotten = new Set(), remembered = new Set()) {
   if (!container) return;
   container.innerHTML = words.map((item) => {
     const key = item.id || encodeURIComponent(String(item.word).toLocaleLowerCase());
-    const selected = forgotten.has(key);
+    const status = forgotten.has(key) ? 'forgotten' : remembered.has(key) ? 'remembered' : 'unselected';
     const kind = item.studyKind || (Number(item.stage) > 0 ? '到期複習' : '新單字');
-    return `<button type="button" class="review-outcome ${selected ? 'is-forgotten' : ''}" data-forgot-word="${escapeHtml(key)}" aria-pressed="${selected}"><strong>${escapeHtml(item.word)}</strong><span>${selected ? '已標記：還不熟' : '標記為還不熟'}</span><small>${escapeHtml(kind)}</small></button>`;
+    return `<article class="review-outcome ${status === 'unselected' ? '' : `is-${status}`}" data-review-outcome="${escapeHtml(key)}"><div class="review-outcome-info"><strong>${escapeHtml(item.word)}</strong><small>${escapeHtml(kind)}</small></div><div class="review-outcome-actions" role="group" aria-label="${escapeHtml(item.word)} 記憶狀態"><button type="button" class="review-choice review-choice-remembered ${status === 'remembered' ? 'is-selected' : ''}" data-review-choice="remembered" data-review-word="${escapeHtml(key)}" aria-pressed="${status === 'remembered'}">✓ 記得</button><button type="button" class="review-choice review-choice-forgotten ${status === 'forgotten' ? 'is-selected' : ''}" data-review-choice="forgotten" data-review-word="${escapeHtml(key)}" aria-pressed="${status === 'forgotten'}">× 還不熟</button></div></article>`;
   }).join('');
 }
 export function renderStories(container, stories) {

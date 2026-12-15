@@ -31,7 +31,7 @@ const helpFaq = {
     action: '前往故事風格設定', view: 'settings', target: 'style-options',
   },
 };
-let user, settings, vocab = [], stories = [], vocabLists = [], activeVocabListId = 'default', currentStudySet, currentStudyRunId, activeWords = [], forgottenWordIds = new Set(), toastTimer, vocabListDialogMode;
+let user, settings, vocab = [], stories = [], vocabLists = [], activeVocabListId = 'default', currentStudySet, currentStudyRunId, activeWords = [], forgottenWordIds = new Set(), rememberedWordIds = new Set(), toastTimer, vocabListDialogMode;
 let settingsSaveQueue = Promise.resolve(), pendingSettingsPatch = {}, settingsSaveRevision = 0;
 let storyStyleDraft = new Set(), onboardingHiddenThisSession = false;
 const byId = (id) => document.getElementById(id);
@@ -193,10 +193,9 @@ function buildStoryStylePrompt(selectedTags) {
 }
 function updateReviewSummary() {
   const forgottenCount = forgottenWordIds.size;
-  const rememberedCount = Math.max(0, activeWords.length - forgottenCount);
-  byId('review-selection-summary').textContent = forgottenCount
-    ? `已標記 ${forgottenCount} 個還不熟；其餘 ${rememberedCount} 個會視為已記得。`
-    : `尚未標記還不熟的單字；目前 ${rememberedCount} 個都會視為已記得。`;
+  const rememberedCount = rememberedWordIds.size;
+  const unselectedCount = Math.max(0, activeWords.length - forgottenCount - rememberedCount);
+  byId('review-selection-summary').textContent = `✓ 已記得 ${rememberedCount} 個　× 還不熟 ${forgottenCount} 個${unselectedCount ? `　尚未選 ${unselectedCount} 個（完成時視為記得）` : ''}`;
 }
 function renderStudyFailure(error, styleTags, generationFinished) {
   const container = byId('study-feedback');
@@ -412,6 +411,7 @@ async function startStudy(styleTags = [...storyStyleDraft]) {
     ...due.map((item) => ({ ...item, studyKind: '到期複習' })),
   ];
   forgottenWordIds = new Set();
+  rememberedWordIds = new Set();
   currentStudyRunId = null;
   currentStudySet = null;
   navigate('study'); byId('review-actions').hidden = true;
@@ -437,7 +437,7 @@ async function startStudy(styleTags = [...storyStyleDraft]) {
     currentStudyRunId = savedStory.studyRunId;
     stories = await dataService.getStories();
     byId('study-feedback').replaceChildren();
-    renderReviewOutcomes(byId('review-outcomes'), activeWords, forgottenWordIds);
+    renderReviewOutcomes(byId('review-outcomes'), activeWords, forgottenWordIds, rememberedWordIds);
     byId('review-actions-title').textContent = reviewWords.length ? '完成今天的複習' : '完成本次學習';
     byId('complete-review').textContent = reviewWords.length ? '完成並更新複習進度' : '完成學習並更新進度';
     updateReviewSummary();
@@ -752,10 +752,19 @@ function bindEvents() {
   byId('quick-generate-ai-words').addEventListener('click', (event) => addAiWords(event.currentTarget, byId('quick-ai-word-status')));
   byId('complete-review').addEventListener('click', () => finishReviews());
   byId('review-outcomes').addEventListener('click', (event) => {
-    const button = event.target.closest('[data-forgot-word]'); if (!button) return;
-    const id = button.dataset.forgotWord;
-    if (forgottenWordIds.has(id)) forgottenWordIds.delete(id); else forgottenWordIds.add(id);
-    renderReviewOutcomes(byId('review-outcomes'), activeWords, forgottenWordIds);
+    const button = event.target.closest('[data-review-choice]'); if (!button) return;
+    const id = button.dataset.reviewWord;
+    if (button.dataset.reviewChoice === 'forgotten') {
+      rememberedWordIds.delete(id);
+      forgottenWordIds.add(id);
+    } else {
+      forgottenWordIds.delete(id);
+      rememberedWordIds.add(id);
+    }
+    renderReviewOutcomes(byId('review-outcomes'), activeWords, forgottenWordIds, rememberedWordIds);
+    [...byId('review-outcomes').querySelectorAll('[data-review-choice]')]
+      .find((choice) => choice.dataset.reviewWord === id && choice.dataset.reviewChoice === button.dataset.reviewChoice)
+      ?.focus({ preventScroll: true });
     updateReviewSummary();
   });
   byId('quick-add-form').addEventListener('submit', async (event) => {

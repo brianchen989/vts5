@@ -98,6 +98,20 @@
 .study-error-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 @media(max-width:700px){.daily-panel .panel-heading{align-items:flex-start;flex-wrap:wrap}.daily-panel-actions{width:100%;justify-content:space-between;gap:8px}.daily-panel .start-study-button{flex:1;min-width:0;min-height:48px;font-size:14px}.first-use-guide{align-items:stretch;flex-direction:column}.onboarding-actions{width:100%}.onboarding-actions .button{flex:1}.library-toolbar{align-items:stretch}.library-management{width:100%}.library-management[open] .library-actions{justify-content:stretch}.library-management .library-actions>*{flex:1}.review-actions{padding:16px}.review-confirm-bar .button{width:100%}.story-style-dialog{padding:18px}}
 
+.review-outcome{display:grid;align-content:stretch;gap:11px;min-height:0;cursor:default;transition:border-color .16s,background .16s,box-shadow .16s}
+.review-outcome-info{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.review-outcome-info strong{overflow-wrap:anywhere}
+.review-outcome-info small{flex:none}
+.review-outcome-actions{display:flex;gap:6px}
+.review-choice{flex:1;min-width:0;border:1px solid #e3e6ee;border-radius:8px;background:#fff;color:#687286;padding:8px 5px;font-size:10px;font-weight:700;white-space:nowrap;transition:background .16s,border-color .16s,color .16s}
+.review-choice:focus-visible{outline:3px solid #b9afff;outline-offset:2px}
+.review-choice-remembered:hover,.review-choice-remembered.is-selected{border-color:#42a77d;background:#e7f7ef;color:#24754f}
+.review-choice-forgotten:hover,.review-choice-forgotten.is-selected{border-color:#dc8175;background:#fff0ed;color:#a8473d}
+.review-outcome.is-remembered{border-color:#a8ddc1;background:#f2fbf6;box-shadow:0 3px 12px #37a97814}
+.review-outcome.is-forgotten{border-color:#efbbb4;background:#fff5f3;box-shadow:0 3px 12px #d85e4e12}
+.review-outcome.is-remembered .review-choice-remembered.is-selected{background:#23865e;color:#fff}
+.review-outcome.is-forgotten .review-choice-forgotten.is-selected{background:#c75c50;color:#fff}
+
 .quick-ai-generator{margin-top:11px}
 .button-ai-generate{width:100%;border:1px solid #ded8ff;background:#f7f5ff;color:#6552cf;box-shadow:none}
 .button-ai-generate:hover{background:#efecff;color:#503cc0}
