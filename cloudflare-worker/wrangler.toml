@@ -4,6 +4,11 @@ compatibility_date = "2026-12-14"
 workers_dev = true
 keep_vars = true
 
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true
+
 # 20 generation requests per client IP per minute.
 [[ratelimits]]
 name = "IP_RATE_LIMITER"
